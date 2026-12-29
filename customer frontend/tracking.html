@@ -12,11 +12,13 @@
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/tracking.css">
     <link rel="stylesheet" href="css/ui-components.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="css/uber.css">
 </head>
 <body class="tracking-body">
 
     <div class="tracking-map-container">
-        <canvas id="customerMapCanvas" style="width:100%; height:100%; display:block;"></canvas>
+        <div id="customerMapCanvas" style="width:100%; height:100%; display:block; background:#e8e8e8;"></div>
         
         <button class="btn-back-overlay" onclick="window.location.href='dashboard.html'" aria-label="Go Back">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
@@ -72,8 +74,10 @@
     <script src="js/config/routes.js"></script>
     <!-- The live ride and SOS alert are both read/posted through the real API,
          not the mock fixtures. -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="js/customerApi.js"></script>
     <script src="js/components/uiComponents.js"></script>
+    <script src="js/rideSocket.js"></script>
     <script src="js/mapComponent.js"></script>
     <script src="js/tracking.js"></script>
 </body>

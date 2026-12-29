@@ -1,0 +1,404 @@
+/* Customer surfaces share one visual rhythm across booking and account pages. */
+:root {
+  --uc-ink: #172620;
+  --uc-muted: #5d6d64;
+  --uc-green: #197a54;
+  --uc-green-soft: #f1f7f2;
+  --uc-canvas: #f7f8f6;
+  --uc-surface: #fff;
+  --uc-border: #dfe6df;
+  --uc-danger: #b42318;
+  --uc-radius: 12px;
+  --uc-control-radius: 8px;
+}
+
+.dashboard-body .uc-surface {
+  border: 1px solid var(--uc-border);
+  border-radius: var(--uc-radius);
+  background: var(--uc-surface);
+  box-shadow: none;
+}
+
+.dashboard-body .uc-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: var(--uc-control-radius);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: none;
+  transition: none;
+}
+
+.dashboard-body .uc-action--primary { background: var(--uc-green); color: #fff; }
+.dashboard-body .uc-action--secondary { background: #fff; color: var(--uc-ink); border-color: var(--uc-border); }
+.dashboard-body .uc-action--quiet { background: transparent; color: var(--uc-green); }
+.dashboard-body .uc-action--danger { background: #fff; color: var(--uc-danger); border-color: #e8b7b2; }
+.dashboard-body .uc-action:disabled { opacity: .45; cursor: not-allowed; }
+.dashboard-body .uc-action:hover { transform: none; box-shadow: none; }
+
+.dashboard-body .uc-choice {
+  width: 100%;
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--uc-border);
+  border-radius: var(--uc-control-radius);
+  background: var(--uc-surface);
+  color: var(--uc-ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  box-shadow: none;
+  transition: none;
+}
+
+.dashboard-body .uc-choice--selected { border-color: var(--uc-green); background: var(--uc-green-soft); }
+.dashboard-body .uc-choice:disabled { opacity: .48; cursor: not-allowed; }
+.dashboard-body .uc-choice__icon { width: 40px; height: 40px; display: grid; place-items: center; flex: none; border-radius: 8px; background: var(--uc-green-soft); color: var(--uc-green); }
+.dashboard-body .uc-choice__body { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.dashboard-body .uc-choice__body strong { font-size: 15px; line-height: 1.25; }
+.dashboard-body .uc-choice__body small { font-size: 13px; line-height: 1.4; color: var(--uc-muted); }
+.dashboard-body .uc-choice__detail { flex: none; font-size: 13px; font-weight: 700; color: var(--uc-green); text-align: right; }
+.dashboard-body .uc-choice-list { display: grid; gap: 8px; }
+.dashboard-body .uc-location { justify-content: flex-start; width: 100%; margin-bottom: 12px; padding: 14px; text-align: left; }
+.dashboard-body .uc-location .uc-choice__body { text-align: left; }
+.dashboard-body .uc-location-continue { width: 100%; margin-top: 8px; }
+.dashboard-body .uc-location-back { display: flex; width: 100%; margin-top: 8px; }
+.dashboard-body .uc-purchase-card { max-width: 650px; margin: 20px auto; }
+.dashboard-body .uc-purchase-choices { margin-top: 18px; }
+.dashboard-body .uc-purchase-next { width: 100%; margin-top: 18px; }
+.dashboard-body .uc-shuttle-pass-link { margin-top: 12px; }
+
+.dashboard-body {
+  background: var(--uc-canvas);
+  color: var(--uc-ink);
+}
+
+.dashboard-body .dashboard-header {
+  border-bottom: 1px solid #e5e9e5;
+  background: #fff;
+  box-shadow: none;
+}
+
+.dashboard-body .dashboard-header-nav a,
+.dashboard-body .bottom-nav .nav-item {
+  font-weight: 600;
+}
+
+.dashboard-body .btn-notification {
+  background: #f3f5f3;
+  color: #263631;
+}
+
+.customer-home .home-hero {
+  background: #1d3d35;
+  border-radius: 12px;
+}
+
+.customer-home .home-hero h1 {
+  font-weight: 700;
+  letter-spacing: -.045em;
+}
+
+.customer-home .home-hero-search {
+  border-radius: 7px;
+  font-weight: 650;
+}
+
+.customer-home .home-hero-search > svg:first-child,
+.customer-home .home-hero-search > svg:last-child {
+  color: currentColor;
+}
+
+.customer-home .home-service-card,
+.customer-explore .home-service-card {
+  border: 1px solid var(--uc-border);
+  border-radius: var(--uc-radius);
+  background: var(--uc-surface);
+  box-shadow: none;
+}
+
+.customer-home .home-service-card:hover,
+.customer-explore .home-service-card:hover {
+  border-color: var(--uc-border);
+  box-shadow: none;
+  transform: none;
+}
+
+.customer-home .home-service-photo,
+.customer-explore .home-service-photo {
+  height: 148px;
+  margin: 0;
+  border-radius: 0;
+}
+
+.customer-home .home-service-top,
+.customer-explore .home-service-top {
+  top: 13px;
+  left: 13px;
+}
+
+.customer-home .home-service-icon,
+.customer-explore .home-service-icon {
+  border: 1px solid #e4e9e5;
+  border-radius: 7px;
+  box-shadow: none;
+}
+
+.customer-home .home-service-summary,
+.customer-explore .home-service-summary {
+  min-height: 84px;
+  padding: 16px 18px 7px;
+}
+
+.customer-home .home-service-summary h3,
+.customer-explore .home-service-summary h2 {
+  color: #1a2923;
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.customer-home .home-service-summary p,
+.customer-explore .home-service-summary p {
+  color: #586a61;
+  font-size: 12px;
+}
+
+.customer-home .home-service-action,
+.customer-explore .home-service-action {
+  padding: 9px 18px 17px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.customer-home .home-shortcuts a,
+.customer-home .home-mobility-card,
+.trips-page .trip-row,
+.trips-page .trips-shortcuts a,
+.profile-page .profile-identity,
+.profile-page .profile-section,
+.customer-secondary-page .wallet-topup,
+.customer-secondary-page .wallet-panel {
+  border-color: #e1e7e1;
+  border-radius: 11px;
+  box-shadow: none;
+}
+
+.dashboard-body .flow-page {
+  color: #1a2923;
+}
+
+.dashboard-body .flow-hero {
+  border-bottom-color: #dfe6df;
+}
+
+.dashboard-body .flow-hero h1,
+.dashboard-body .cab-sheet h2,
+.dashboard-body .flow-card h2 {
+  color: #172620;
+  font-weight: 700;
+  letter-spacing: -.035em;
+}
+
+.dashboard-body .flow-card,
+.dashboard-body .commuto-calendar-card,
+.dashboard-body .booking-calendar,
+.dashboard-body .booking-schedule-panel,
+.dashboard-body .cab-sheet,
+.dashboard-body .cab-map-panel {
+  border-color: var(--uc-border);
+  border-radius: var(--uc-radius);
+  box-shadow: none;
+}
+
+.dashboard-body .flow-option,
+.dashboard-body .cab-timing,
+.dashboard-body .cab-route-inputs,
+.dashboard-body .ride-location {
+  border-color: var(--uc-border);
+  border-radius: var(--uc-control-radius);
+  box-shadow: none;
+}
+
+.dashboard-body .flow-option.selected,
+.dashboard-body .cab-timing.selected {
+  border-color: var(--uc-green);
+  background: var(--uc-green-soft);
+  box-shadow: none;
+}
+
+.dashboard-body .flow-primary,
+.dashboard-body .cab-primary,
+.dashboard-body .cab-check-availability,
+.dashboard-body .wallet-credit-button {
+  border-radius: var(--uc-control-radius);
+  background: var(--uc-green);
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.dashboard-body .flow-primary:hover:not(:disabled),
+.dashboard-body .cab-primary:hover:not(:disabled),
+.dashboard-body .cab-check-availability:hover:not(:disabled) {
+  background: var(--uc-green);
+  transform: none;
+  box-shadow: none;
+}
+
+.dashboard-body .flow-secondary,
+.dashboard-body .flow-step,
+.dashboard-body .commuto-day-grid button,
+.dashboard-body .booking-pattern button {
+  border-radius: 8px;
+}
+
+.dashboard-body .flow-muted,
+.dashboard-body .flow-note,
+.dashboard-body .cab-subtitle {
+  color: #65736c;
+  line-height: 1.5;
+}
+
+.dashboard-body .flow-summary-row strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-body .cab-reference-steps {
+  border-color: #e0e7e1;
+  border-radius: 11px;
+  box-shadow: none;
+}
+
+.dashboard-body .cab-schedule-flow .booking-calendar,
+.dashboard-body .cab-schedule-flow .booking-schedule-panel {
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.dashboard-body .cab-schedule-flow .booking-calendar h3 {
+  background: #236d52;
+}
+
+.dashboard-body .cab-schedule-flow .booking-calendar-weekday:nth-child(6),
+.dashboard-body .cab-schedule-flow .booking-calendar-weekday:nth-child(7) {
+  background: #eff5ed;
+  color: #275f40;
+}
+
+.dashboard-body .cab-schedule-flow .booking-calendar-grid button.weekend:not(:disabled):not(.selected) {
+  background: #f2f7f0;
+  color: #275f40;
+}
+
+.dashboard-body .cab-schedule-flow .booking-calendar-grid button.selected {
+  background: #236d52;
+  border-color: #236d52;
+}
+
+.dashboard-body .cab-schedule-flow .booking-same-time {
+  background: #f1f6f1;
+  border-radius: 9px;
+}
+
+.dashboard-body .cab-schedule-flow .booking-pattern button.selected {
+  background: #f1f7f2;
+  border-color: #247853;
+}
+
+.customer-secondary-page .wallet-overview {
+  border-color: #223c36;
+  border-radius: 12px;
+  background: #213c35;
+}
+
+.dashboard-body :is(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--uc-green);
+  outline-offset: 3px;
+}
+
+@media (max-width: 760px) {
+  .dashboard-body .uc-choice { align-items: flex-start; flex-wrap: wrap; }
+  .dashboard-body .uc-choice__detail { width: 100%; padding-left: 52px; text-align: left; }
+  .dashboard-body .flow-summary {
+    order: initial;
+  }
+
+  .customer-home .home-service-card,
+  .customer-explore .home-service-card {
+    border-radius: 11px;
+  }
+
+  .customer-home .home-service-photo,
+  .customer-explore .home-service-photo {
+    height: 100%;
+    border-radius: 0;
+  }
+
+  .customer-home .home-service-summary,
+  .customer-explore .home-service-summary {
+    min-height: 0;
+    padding: 18px 15px 0;
+  }
+
+  .customer-home .home-service-action,
+  .customer-explore .home-service-action {
+    padding: 8px 15px 16px;
+  }
+
+  .cab-reference-hero {
+    padding-bottom: 10px !important;
+  }
+
+  .cab-reference-logo {
+    width: 215px;
+    height: 77px;
+    background-size: 711px 759px;
+    background-position: -60px -2px;
+  }
+
+  .cab-reference-heading h1,
+  .cab-reference-hero h1 {
+    font-size: 28px;
+  }
+
+  .cab-reference-heading p,
+  .cab-reference-hero p {
+    font-size: 14px;
+  }
+
+  .dashboard-body .cab-reference-steps {
+    margin: 10px 0 17px;
+    padding: 7px 10px;
+  }
+
+  .cab-reference-steps span {
+    width: 28px;
+    height: 28px;
+    font-size: 15px;
+  }
+
+  .cab-schedule-flow .booking-calendar h3 {
+    min-height: 48px;
+    padding: 10px 15px;
+  }
+
+  .cab-schedule-flow .booking-calendar-month {
+    min-height: 52px;
+  }
+
+  .cab-schedule-flow .booking-calendar-legend {
+    padding-top: 10px;
+  }
+}

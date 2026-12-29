@@ -23,6 +23,7 @@ interface CustomerState {
     mobileNumber: string;
     userRole: string;
     userId: string;
+    hasCustomPassword?: boolean;
   }) => void;
   clearAccessToken: () => void;
   logout: () => void;
@@ -49,12 +50,13 @@ export const useCustomerStore = create<CustomerState>()(
         hasCustomPassword: authData.hasCustomPassword || false,
       }),
 
-      setUserInfo: (info) => set({
+      setUserInfo: (info) => set((state) => ({
         userName: info.userName,
         mobileNumber: info.mobileNumber,
         userRole: info.userRole,
         userId: info.userId,
-      }),
+        hasCustomPassword: info.hasCustomPassword ?? state.hasCustomPassword,
+      })),
 
       clearAccessToken: () => set({ accessToken: null }),
 
@@ -80,12 +82,13 @@ export const useCustomerStore = create<CustomerState>()(
         isLoggedIn: state.isLoggedIn,
         hasCustomPassword: state.hasCustomPassword,
       }),
-      migrate: (persistedState: any, version) => {
-        if (version < 2 && persistedState) {
-          const state = { ...(persistedState.state || {}) } as Record<string, unknown>;
+      migrate: (persistedState: unknown, version) => {
+        if (version < 2 && persistedState && typeof persistedState === 'object') {
+          const persisted = persistedState as { state?: Record<string, unknown> };
+          const state = { ...(persisted.state || {}) };
           delete state.accessToken;
           delete state.refreshToken;
-          return { ...persistedState, state };
+          return { ...persisted, state };
         }
         return persistedState;
       },

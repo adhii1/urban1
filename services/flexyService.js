@@ -9,6 +9,7 @@ const FLEXY_CODES = Object.freeze({
 });
 
 const PENDING_RIDE_EXPIRY_MS = 5 * 60 * 1000;
+const SCHEDULED_DISPATCH_LEAD_MS = 15 * 60 * 1000;
 
 function flexyValidationError(code, message) {
   return new ValidationError(message, { code });
@@ -71,11 +72,7 @@ async function createFlexyRide({
   });
 }
 
-/**
- * Atomically claim and promote every due scheduled Flexy request. The query
- * includes the predecessor state, so overlapping job executions can return a
- * ride at most once and only the caller that changed it starts matching.
- */
+/** Promote scheduled rides shortly before pickup so a driver can be matched in time. */
 async function promoteDueFlexyRides(now = new Date()) {
   const evaluationTime = now instanceof Date ? now : new Date(now);
   if (Number.isNaN(evaluationTime.getTime())) {
@@ -83,14 +80,24 @@ async function promoteDueFlexyRides(now = new Date()) {
   }
 
   const promotedRideIds = [];
-  const expiresAt = new Date(evaluationTime.getTime() + PENDING_RIDE_EXPIRY_MS);
+  const dispatchCutoff = new Date(evaluationTime.getTime() + SCHEDULED_DISPATCH_LEAD_MS);
 
   while (true) {
+    const dueRide = await RideRequest.findOne({
+      status: 'SCHEDULED',
+      pickupIntent: 'SCHEDULED',
+      scheduledPickupAt: { $lte: dispatchCutoff },
+      isDeleted: false,
+    }).select('_id scheduledPickupAt').lean();
+    if (!dueRide) break;
+    // The matching window starts before pickup, but should remain open until
+    // shortly after pickup if no driver accepts the first offer.
+    const expiresAt = new Date(Math.max(evaluationTime.getTime(), dueRide.scheduledPickupAt.getTime()) + PENDING_RIDE_EXPIRY_MS);
     const promotedRide = await RideRequest.findOneAndUpdate(
       {
+        _id: dueRide._id,
         status: 'SCHEDULED',
         pickupIntent: 'SCHEDULED',
-        scheduledPickupAt: { $lte: evaluationTime },
         isDeleted: false,
       },
       {
@@ -106,8 +113,7 @@ async function promoteDueFlexyRides(now = new Date()) {
       },
     );
 
-    if (!promotedRide) break;
-    promotedRideIds.push(promotedRide._id);
+    if (promotedRide) promotedRideIds.push(promotedRide._id);
   }
 
   return { promotedCount: promotedRideIds.length, promotedRideIds };
@@ -116,6 +122,7 @@ async function promoteDueFlexyRides(now = new Date()) {
 module.exports = {
   FLEXY_CODES,
   PENDING_RIDE_EXPIRY_MS,
+  SCHEDULED_DISPATCH_LEAD_MS,
   createFlexyRide,
   promoteDueFlexyRides,
 };

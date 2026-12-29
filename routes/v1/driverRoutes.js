@@ -13,6 +13,34 @@ router.use(authorize('Driver'));
 router.get('/profile', driverController.getProfile);
 router.get('/trips', driverController.getTrips);
 router.get('/earnings', driverController.getEarnings);
+router.get('/cab-payments', async (req, res, next) => {
+  try {
+    const driver = await require('../../models/Driver').findOne({ userId: req.user.id }).select('_id');
+    if (!driver) return res.status(404).json({ success: false, message: 'Driver not found' });
+    const rides = await require('../../models/RideRequest').find({
+      acceptedDriverId: driver._id, status: 'COMPLETED', flexySubscriptionId: { $exists: false },
+      'payment.status': { $ne: 'completed' },
+    }).select('customerName fare.final completedAt payment.status').sort({ completedAt: -1 }).limit(30).lean();
+    return res.json({ success: true, data: rides });
+  } catch (error) { next(error); }
+});
+router.patch('/cab-payments/:id/confirm', async (req, res, next) => {
+  try {
+    const driver = await require('../../models/Driver').findOne({ userId: req.user.id }).select('_id');
+    if (!driver) return res.status(404).json({ success: false, message: 'Driver not found' });
+    const RideRequest = require('../../models/RideRequest');
+    const ride = await RideRequest.findOne({ _id: req.params.id, acceptedDriverId: driver._id,
+      status: 'COMPLETED', flexySubscriptionId: { $exists: false } }).select('fare.final payment.status');
+    if (!ride || !Number.isFinite(ride.fare?.final) || ride.fare.final <= 0) {
+      return res.status(404).json({ success: false, message: 'Unpaid completed cab ride not found.' });
+    }
+    const updated = await RideRequest.findOneAndUpdate({ _id: ride._id, 'payment.status': { $ne: 'completed' } },
+      { $set: { 'payment.status': 'completed', 'payment.amount': ride.fare.final,
+        'payment.method': 'UPI_QR', 'payment.verifiedAt': new Date() } }, { new: true });
+    if (!updated) return res.status(409).json({ success: false, message: 'Payment already recorded.' });
+    return res.json({ success: true, message: 'QR payment recorded.', data: { rideId: ride._id, amount: ride.fare.final } });
+  } catch (error) { next(error); }
+});
 // Declared before '/trips/:id' so the literal path is not captured as an id.
 router.put('/trips/status', driverController.updateTripStatus);
 router.get('/trips/:id', driverController.getTripById);
@@ -112,7 +140,9 @@ router.post('/trips/:id/reject', async (req, res) => {
 const { boardByScan } = require('../../services/qrOnboardingService');
 router.post('/board/scan', async (req, res) => {
   const { token } = req.body;
-  const result = await boardByScan(req.user.id, token);
+  const result = typeof token === 'string' && token.startsWith('UC')
+    ? await require('../../services/shuttleTicketBoardingService').boardTicketByScan(req.user.id, token)
+    : await boardByScan(req.user.id, token);
   if (!result.success) return res.status(400).json({ success: false, message: result.reason });
   res.json({ success: true, message: result.alreadyBoarded ? 'Passenger already boarded' : 'Passenger boarded', data: result });
 });

@@ -214,13 +214,11 @@ const initSockets = (httpServer) => {
   ['admin', 'driver', 'customer'].forEach((nsName) => {
     const ns = ioInstance.of(`/sockets/${nsName}`);
 
-    ns.on('connection', async (socket) => {
+    ns.use(async (socket, next) => {
       const clientIp = socket.handshake.address || socket.conn.remoteAddress || 'unknown';
       if (!checkIpRateLimit(clientIp)) {
         logger.warn(`Socket connection rate limited: /sockets/${nsName} - IP: ${clientIp}`);
-        socket.emit('error', { message: 'Too many connections. Please try again later.' });
-        socket.disconnect(true);
-        return;
+        return next(new Error('Too many connections. Please try again later.'));
       }
 
       // Also check for token in cookies (httpOnly cookie-based auth)
@@ -237,8 +235,7 @@ const initSockets = (httpServer) => {
 
       if (!token) {
         logger.warn(`Socket connection rejected: /sockets/${nsName} - no token`);
-        socket.disconnect(true);
-        return;
+        return next(new Error('Socket authentication failed.'));
       }
 
       // If the explicit auth token was provided but stale, fall back to the
@@ -257,24 +254,20 @@ const initSockets = (httpServer) => {
           if (blacklisted) {
             cacheBlacklistedToken(token, blacklisted.expiresAt);
             logger.warn(`Socket connection rejected: /sockets/${nsName} - blacklisted token`);
-            socket.disconnect(true);
-            return;
+            return next(new Error('Socket authentication failed.'));
           }
         } else {
           logger.warn(`Socket connection rejected: /sockets/${nsName} - blacklisted token`);
-          socket.disconnect(true);
-          return;
+          return next(new Error('Socket authentication failed.'));
         }
 
         const decoded = verifyAccessToken(token);
-        socket.userId = decoded.id;
 
         const user = await User.findById(decoded.id);
 
         if (!user || user.status !== 'ACTIVE') {
           logger.warn(`Socket connection rejected: /sockets/${nsName} - user not found or inactive`);
-          socket.disconnect(true);
-          return;
+          return next(new Error('Socket authentication failed.'));
         }
 
         const userId = user._id.toString();
@@ -282,28 +275,8 @@ const initSockets = (httpServer) => {
 
         if (role !== nsName && !(nsName === 'admin' && role === 'admin')) {
           logger.warn(`Socket connection rejected: /sockets/${nsName} - role mismatch (${role})`);
-          socket.disconnect(true);
-          return;
+          return next(new Error('Socket authentication failed.'));
         }
-
-        logger.info(`Socket connected: /sockets/${nsName} [${socket.id}, UserID: ${userId}]`);
-        socket.userId = userId;
-
-        const isNewUser = !activeSockets[nsName].has(userId);
-        if (isNewUser) {
-          activeSockets[nsName].set(userId, new Set());
-        }
-        activeSockets[nsName].get(userId).add(socket);
-        if (isNewUser) connectedUserCount[nsName] += 1;
-
-        console.log('[SOCKET_REGISTRATION_TRACE] socket registered in activeSockets', {
-          namespace: `/sockets/${nsName}`,
-          userId,
-          socketId: socket.id,
-          isNewUserEntry: isNewUser,
-          socketCountForUser: activeSockets[nsName].get(userId).size,
-          socketMapKeys: Array.from(activeSockets[nsName].keys()),
-        });
 
         // Pre-populate per-user info for socket handlers. For customers this
         // resolves to their Customer profile; for drivers/admins we still
@@ -317,43 +290,67 @@ const initSockets = (httpServer) => {
           userCache.setUserInfo(userId, { name: user.phone, phone: user.phone });
         }
 
-        socket.on('disconnect', (reason) => {
-          const set = activeSockets[nsName].get(userId);
-          if (set) {
-            const remaining = set.size;
-            set.delete(socket);
-            if (set.size === 0) {
-              activeSockets[nsName].delete(userId);
-              if (connectedUserCount[nsName] > 0) connectedUserCount[nsName] -= 1;
-              if (nsName === 'customer') userCache.clearUserInfo(userId);
-            }
-            if (nsName === 'driver' && remaining === 1) {
-              Driver.findOneAndUpdate({ userId }, { isOnline: false, isAvailable: false }).catch(() => { });
-            }
-            console.log('[SOCKET_REGISTRATION_TRACE] socket removed from activeSockets', {
-              namespace: `/sockets/${nsName}`,
-              userId,
-              socketId: socket.id,
-              reason,
-              remainingBeforeDelete: remaining,
-              userEntryRemoved: !activeSockets[nsName].has(userId),
-              socketMapKeys: Array.from(activeSockets[nsName].keys()),
-            });
-          } else {
-            console.log('[SOCKET_REGISTRATION_TRACE] socket disconnect fired but no activeSockets entry existed for userId', {
-              namespace: `/sockets/${nsName}`,
-              userId,
-              socketId: socket.id,
-              reason,
-            });
-          }
-          cleanupSocketRateLimits(socket.id);
-          logger.info(`Socket disconnected: /sockets/${nsName} [${socket.id}, Reason: ${reason}]`);
-        });
+        socket.userId = userId;
       } catch (error) {
         logger.warn(`Socket connection rejected: /sockets/${nsName} - ${error.message}`);
-        socket.disconnect(true);
+        return next(new Error('Socket authentication failed.'));
       }
+      next();
+    });
+
+    ns.on('connection', (socket) => {
+      const userId = socket.userId;
+      logger.info(`Socket connected: /sockets/${nsName} [${socket.id}, UserID: ${userId}]`);
+
+      const isNewUser = !activeSockets[nsName].has(userId);
+      if (isNewUser) {
+        activeSockets[nsName].set(userId, new Set());
+      }
+      activeSockets[nsName].get(userId).add(socket);
+      if (isNewUser) connectedUserCount[nsName] += 1;
+
+      console.log('[SOCKET_REGISTRATION_TRACE] socket registered in activeSockets', {
+        namespace: `/sockets/${nsName}`,
+        userId,
+        socketId: socket.id,
+        isNewUserEntry: isNewUser,
+        socketCountForUser: activeSockets[nsName].get(userId).size,
+        socketMapKeys: Array.from(activeSockets[nsName].keys()),
+      });
+
+      socket.on('disconnect', (reason) => {
+        const set = activeSockets[nsName].get(userId);
+        if (set) {
+          const remaining = set.size;
+          set.delete(socket);
+          if (set.size === 0) {
+            activeSockets[nsName].delete(userId);
+            if (connectedUserCount[nsName] > 0) connectedUserCount[nsName] -= 1;
+            if (nsName === 'customer') userCache.clearUserInfo(userId);
+          }
+          if (nsName === 'driver' && remaining === 1) {
+            Driver.findOneAndUpdate({ userId }, { isOnline: false, isAvailable: false }).catch(() => { });
+          }
+          console.log('[SOCKET_REGISTRATION_TRACE] socket removed from activeSockets', {
+            namespace: `/sockets/${nsName}`,
+            userId,
+            socketId: socket.id,
+            reason,
+            remainingBeforeDelete: remaining,
+            userEntryRemoved: !activeSockets[nsName].has(userId),
+            socketMapKeys: Array.from(activeSockets[nsName].keys()),
+          });
+        } else {
+          console.log('[SOCKET_REGISTRATION_TRACE] socket disconnect fired but no activeSockets entry existed for userId', {
+            namespace: `/sockets/${nsName}`,
+            userId,
+            socketId: socket.id,
+            reason,
+          });
+        }
+        cleanupSocketRateLimits(socket.id);
+        logger.info(`Socket disconnected: /sockets/${nsName} [${socket.id}, Reason: ${reason}]`);
+      });
     });
   });
 

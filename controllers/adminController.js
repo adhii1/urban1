@@ -720,7 +720,7 @@ const getPlans = asyncWrapper(async (req, res) => {
 });
 
 const createPlan = asyncWrapper(async (req, res) => {
-  const { name, serviceType, tier, description, durationDays, price, pauseDaysAllowed, features, bookingRules } = req.body;
+  const { name, serviceType, tier, description, durationDays, price, flexyPrices, pauseDaysAllowed, features, bookingRules } = req.body;
 
   // Auto-populate booking rules based on tier if not explicitly provided
   let rules = bookingRules || {};
@@ -775,7 +775,7 @@ const createPlan = asyncWrapper(async (req, res) => {
   }
 
   const plan = await Plan.create({
-    name, serviceType, tier, description, durationDays, price, pauseDaysAllowed, features,
+    name, serviceType, tier, description, durationDays, price, flexyPrices, pauseDaysAllowed, features,
     bookingRules: rules,
   });
   return res.status(201).json(formatResponse('Plan created successfully.', plan));

@@ -39,7 +39,7 @@ function permittedActionFor(rider, { isShuttle, tripStatus }) {
     const lifecycle = rider.lifecycle || rider.status;
 
     if (isShuttle) {
-        if (lifecycle === 'PENDING') return 'VERIFY_PICKUP_OTP';
+        if (lifecycle === 'PENDING') return rider.arrivedAt ? 'VERIFY_PICKUP_OTP' : 'MARK_REACHED';
         if (lifecycle === 'BOARDED') return 'COMPLETE_DROP';
         return 'NONE';
     }
@@ -49,7 +49,8 @@ function permittedActionFor(rider, { isShuttle, tripStatus }) {
     if (tripStatus !== 'IN_PROGRESS') return 'NONE';
     if (!rider.customerId) return 'NONE';
 
-    if (['ASSIGNED', 'DRIVER_EN_ROUTE', 'DRIVER_ARRIVED', 'PENDING'].includes(lifecycle)) return 'VERIFY_PICKUP_OTP';
+    if (['ASSIGNED', 'DRIVER_EN_ROUTE'].includes(lifecycle)) return 'MARK_REACHED';
+    if (lifecycle === 'DRIVER_ARRIVED') return 'VERIFY_PICKUP_OTP';
     if (lifecycle === 'OTP_VERIFIED') return 'BOARD_SCHEDULED_PASSENGER';
     if (['RIDE_STARTED', 'DROPPING_OFF', 'BOARDED'].includes(lifecycle)) return 'COMPLETE_DROP';
     return 'NONE';
@@ -95,6 +96,7 @@ function normalizeTrip(t) {
                 dropLocation:     p.dropLocation,
                 lifecycle:        p.status || 'ASSIGNED',
                 otp:              p.otp || null,
+                arrivedAt:        p.arrivedAt || null,
                 otpVerified:      Boolean(p.otp?.verified),
                 pickupOrder:      p.pickupOrder ?? index + 1,
                 pickupStatus:     ['RIDE_STARTED', 'DROPPING_OFF', 'COMPLETED'].includes(p.status) ? 'Picked Up' : 'Waiting',
@@ -149,6 +151,9 @@ function normalizeTrip(t) {
     const orderedPassengers = [...passengers].sort(
         (a, b) => (Number(a.pickupOrder) || 0) - (Number(b.pickupOrder) || 0)
     );
+
+    const nextPassenger = orderedPassengers.find((rider) => ['ASSIGNED', 'DRIVER_EN_ROUTE', 'DRIVER_ARRIVED', 'OTP_VERIFIED', 'PENDING'].includes(rider.lifecycle)) || orderedPassengers.find((rider) => ['BOARDED', 'RIDE_STARTED', 'DROPPING_OFF'].includes(rider.lifecycle));
+    for (const rider of passengers) { if (rider !== nextPassenger) rider.permittedAction = 'NONE'; }
 
     const firstP = orderedPassengers[0];
     const lastP = orderedPassengers[orderedPassengers.length - 1];

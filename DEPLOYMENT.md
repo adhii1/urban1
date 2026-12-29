@@ -1,4 +1,68 @@
-# TORQQ — Free Cloud Deployment Guide
+# TORQQ — Deployment Guide
+
+## AWS: EC2 + CloudFront (ap-south-1, Mumbai)
+
+Infra lives in `infra/` (AWS CDK, TypeScript). One t3.medium EC2 instance runs
+everything: MongoDB 8.0 plus three pm2 processes behind nginx. Three CloudFront
+distributions give HTTPS.
+
+Live deployment: account `075820824782`, stack `TorqqStack`, instance `i-0c30141fa2858d48a`.
+
+| URL (CDK output) | Serves |
+|---|---|
+| `MainUrl` https://d3uf3tn562kn2t.cloudfront.net | customer static site `/`, driver static site `/driver`, API `/api/v1`, Socket.IO |
+| `ClientUrl` https://d2ebblntun8zj2.cloudfront.net | Next.js `client` app (+ same-origin `/api`, `/socket.io`) |
+| `AdminUrl` https://d1l6yydpxef07r.cloudfront.net | Next.js `admin` app (+ same-origin `/api`, `/socket.io`) |
+
+| Process on the instance | Port |
+|---|---|
+| mongod (single-node replica set `rs0`, bound to 127.0.0.1, 1 GB cache) | 27017 |
+| backend (Express + Socket.IO + static customer/driver sites) | 4000 |
+| client (Next.js) | 3000 |
+| admin (Next.js) | 8000 |
+| nginx (routes by the `X-Torqq-App` header CloudFront adds) | 80 |
+
+MongoDB runs as a replica set because the backend uses transactions, which a
+standalone mongod rejects. **There are no backups.** The data lives only on the
+instance's 30 GB EBS volume, so terminating the instance or running
+`cdk destroy` deletes it for good. To use Atlas or another Mongo instead, run
+`./scripts/set-mongo-uri.sh`.
+
+The database is currently seeded with test data from `seeds/dummyData.js`:
+
+| Role | Phone | Password | Log in at |
+|---|---|---|---|
+| Admin | 9000000001 | password123 | AdminUrl |
+| Driver | 9000000002 | password123 | ClientUrl `/driver` |
+| Customer | 9000000003 | password123 | ClientUrl `/customer` |
+
+Anyone with these credentials can log in on the public URLs, so they're for
+testing only. To re-seed (this wipes the database), run
+`./scripts/seed-test-data.sh`. On an empty database, `deploy.sh` instead creates
+a single admin with a random password and prints it once.
+
+Port 80 only accepts CloudFront's origin-facing IP ranges, and there's no SSH.
+Use `aws ssm start-session --target i-0c30141fa2858d48a` instead. Secrets
+(`JWT_SECRET`, `REFRESH_SECRET`, `MONGODB_URI`) are SSM SecureStrings under
+`/torqq/prod/`; they're never written to the template or the repo.
+
+```bash
+aws login                                   # region is forced to ap-south-1
+cd infra && npm install
+./scripts/deploy.sh                         # infra + Mongo + build on the instance
+./scripts/deploy.sh --app-only              # redeploy code changes only (~3 min)
+./scripts/set-mongo-uri.sh                  # optional: switch to an external Mongo
+npx cdk destroy TorqqStack                  # tear it all down (deletes the database)
+```
+
+Logs on the instance: `/opt/torqq/logs/`, `/var/log/mongodb/mongod.log`,
+`/var/log/torqq-bootstrap.log`; run `sudo -u torqq PM2_HOME=/home/torqq/.pm2 pm2 ls`
+for process status. mongod, nginx and pm2 all start on boot. Rough cost: about
+$35/month (t3.medium + 30 GB gp3 + light CloudFront traffic).
+
+---
+
+# Free Cloud Deployment (Render + Vercel)
 
 Deploy the whole platform for **₹0/month** using free tiers. Honest caveat: the
 free backend host **sleeps when idle** and cold-starts in ~30-50s. Everything

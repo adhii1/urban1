@@ -177,7 +177,7 @@ router.get('/rides', async (req, res) => {
     rideFilter.status = { $in: ['SCHEDULED', 'PENDING', 'ACCEPTED', 'DRIVER_ARRIVING', 'IN_PROGRESS'] };
   }
   const rides = await RideRequest.find(rideFilter)
-    .populate('acceptedDriverId', 'name vehicleNumber')
+    .populate('acceptedDriverId', 'name vehicleNumber vehicleModel currentLocation')
     .sort({ createdAt: -1 })
     .limit(100)
     .lean();

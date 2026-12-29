@@ -1,18 +1,27 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { MapPin, Calendar, Clock, Check, Loader, ArrowRight, ArrowLeft, Bus, Briefcase, Users, Wallet, CreditCard, LocateFixed, ShieldAlert, AlertTriangle, X, Navigation, Car } from 'lucide-react';
+import Image from 'next/image';
+import { MapPin, Calendar, Check, Loader, ArrowRight, ArrowLeft, Bus, Briefcase, Users, Wallet, CreditCard, Navigation } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { useToast } from '@/stores/toastStore';
 import Link from 'next/link';
 import LocationSelector from '../profile/LocationSelector';
+import { useRideBooking } from '@/lib/hooks/useRideBooking';
+import FlexyPassFlow from '@/components/customer/FlexyPassFlow';
+import CommutoCalendar from '@/components/customer/CommutoCalendar';
+import { CustomerAction, CustomerChoice } from '@/components/customer/CustomerPrimitives';
 
 declare global {
   interface Window {
-    Razorpay: any;
+    Razorpay?: new (options: Record<string, unknown>) => { on: (event: string, callback: () => void) => void; open: () => void };
   }
 }
+
+type PlanItem = { tier: string; price: number; durationDays?: number; flexyPrices?: { trips20?: number; trips30?: number } };
+type Assignment = { driver: { name: string; vehicleNumber?: string; vehicleModel?: string; vehicleCapacity?: number }; area?: string; distanceKm?: number };
+type BookingData = { subscription?: { _id?: string; subscriptionId?: string }; assignment?: Assignment | null; reason?: string | null; tripsGenerated?: string[]; subscriptionId?: string; order?: { orderId: string; amount: number; currency?: string } };
+type ActiveBooking = { _id?: string; assignedDriverId?: Assignment['driver']; assignedAreaId?: { name?: string } };
 
 const DAYS = [
   { value: 0, label: 'Sun' },
@@ -24,25 +33,43 @@ const DAYS = [
   { value: 6, label: 'Sat' },
 ];
 
-type BookingModel = 'HYBRID' | 'WEEKDAYS' | 'SHUTTLE';
-type BookingStep = 'model' | 'location' | 'schedule' | 'confirm' | 'result';
+function defaultFlexyDate() {
+  const date = new Date();
+  if (date.getHours() > 7 || (date.getHours() === 7 && date.getMinutes() >= 55)) date.setDate(date.getDate() + 1);
+  return date.toLocaleDateString('en-CA');
+}
 
-const MODEL_INFO: Record<BookingModel, { title: string; subtitle: string; icon: any; color: string; description: string; priceLabel: string }> = {
+function defaultCommutoStartDate() {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  while (date.getDay() === 0 || date.getDay() === 6) date.setDate(date.getDate() + 1);
+  return date.toLocaleDateString('en-CA');
+}
+
+type BookingModel = 'HYBRID' | 'WEEKDAYS' | 'FLEXY' | 'SHUTTLE';
+type BookingStep = 'model' | 'location' | 'availability' | 'duration' | 'start' | 'confirm' | 'payment' | 'result';
+
+const MODEL_INFO: Record<BookingModel, { title: string; subtitle: string; icon: typeof Briefcase; color: string; description: string }> = {
   WEEKDAYS: {
-    title: 'Weekday (5-Day)',
+    title: 'Fixed Plan',
     subtitle: 'Mon–Fri daily commute',
     icon: Briefcase,
     color: '#16C15D',
     description: 'Full weekday commute Monday through Friday. Shared ride, auto-assigned driver. Best value for daily office commute.',
-    priceLabel: '₹1,999/month',
   },
   HYBRID: {
-    title: 'Hybrid (3-Day)',
+    title: 'Hybrid Plan',
     subtitle: 'Pick any 3 days per week',
     icon: Calendar,
     color: '#3B82F6',
     description: 'Choose your commute days (e.g. Mon, Wed, Fri). Shared ride with other passengers in your area. Auto-assigned driver.',
-    priceLabel: '₹1,799/month',
+  },
+  FLEXY: {
+    title: 'Flexy Plan',
+    subtitle: 'Book on the days you need',
+    icon: Navigation,
+    color: '#A66B19',
+    description: 'Prepaid monthly pass with 20 or 30 one-way trips. Schedule each ride when you need it.',
   },
   SHUTTLE: {
     title: 'Shuttle',
@@ -50,21 +77,19 @@ const MODEL_INFO: Record<BookingModel, { title: string; subtitle: string; icon: 
     icon: Bus,
     color: '#8B5CF6',
     description: 'Fixed route with managed pickup/drop stops. Multiple passengers board at designated stops. Most affordable option.',
-    priceLabel: '₹1,499/month',
   },
 };
 
 export default function SubscribePage() {
-  const router = useRouter();
   const { showToast } = useToast();
+  const { activeRide, isConnected, requestRide } = useRideBooking();
   const [step, setStep] = useState<BookingStep>('model');
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<any>(null);
-
-  // Emergency dialog state
-  const [showEmergencyModal, setShowEmergencyModal] = useState(false);
-  const [emergencyAcknowledged, setEmergencyAcknowledged] = useState(false);
-  const [emergencyReason, setEmergencyReason] = useState('Medical / Urgent Health Contingency');
+  const [result, setResult] = useState<{ data: BookingData } | null>(null);
+  const [flexySubmitted, setFlexySubmitted] = useState(false);
+  const [flexyRideId, setFlexyRideId] = useState<string | null>(null);
+  const [previousRideId, setPreviousRideId] = useState<string | null>(null);
+  const [flexyPayment, setFlexyPayment] = useState<'ON_RIDE' | 'ONLINE_AFTER_RIDE'>('ON_RIDE');
 
   // Form state
   const [model, setModel] = useState<BookingModel | ''>('');
@@ -73,18 +98,27 @@ export default function SubscribePage() {
   const [drop, setDrop] = useState<{ address: string; coordinates: [number, number] } | null>(null);
   const [selectedDays, setSelectedDays] = useState<number[]>([]);
   const [pickupTime, setPickupTime] = useState('08:00');
+  const [returnPickupTime, setReturnPickupTime] = useState('18:00');
+  const [startDate, setStartDate] = useState(defaultCommutoStartDate);
+  const [durationDays, setDurationDays] = useState<15 | 30 | 90>(30);
   // Which location the picker modal is editing ('pickup' | 'drop' | null)
   const [locationPicker, setLocationPicker] = useState<'pickup' | 'drop' | null>(null);
 
   // Payment
   const [paymentMethod, setPaymentMethod] = useState<'wallet' | 'razorpay'>('wallet');
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
-  const [plans, setPlans] = useState<any[]>([]);
+  const [plans, setPlans] = useState<PlanItem[]>([]);
 
   // Load plan catalog (for real prices), wallet balance, and Razorpay checkout.
   useEffect(() => {
-    api.get<any[]>('/customer/plans').then((r) => setPlans(r.data || [])).catch(() => {});
-    api.get<any>('/wallet').then((r) => setWalletBalance(r.data?.balance ?? 0)).catch(() => {});
+    api.get<PlanItem[]>('/customer/plans').then((r) => setPlans(r.data || [])).catch(() => {});
+    api.get<{ balance: number }>('/wallet').then((r) => setWalletBalance(r.data?.balance ?? 0)).catch(() => {});
+    api.get<{ homeLocation?: { address?: string; coordinates?: number[] }; pickupLocation?: { address?: string; coordinates?: number[] }; dropLocation?: { address?: string; coordinates?: number[] } }>('/customer/profile').then((res) => {
+      const home = res.data.homeLocation?.address ? res.data.homeLocation : res.data.pickupLocation;
+      const office = res.data.dropLocation;
+      if (home?.address && home.coordinates?.length === 2 && home.coordinates.some((n) => n !== 0)) setPickup((previous) => previous || { address: home.address!, coordinates: home.coordinates as [number, number] });
+      if (office?.address && office.coordinates?.length === 2 && office.coordinates.some((n) => n !== 0)) setDrop((previous) => previous || { address: office.address!, coordinates: office.coordinates as [number, number] });
+    }).catch(() => {});
     if (!document.getElementById('razorpay-script')) {
       const script = document.createElement('script');
       script.id = 'razorpay-script';
@@ -94,10 +128,28 @@ export default function SubscribePage() {
     }
   }, []);
 
+  // Deep links from the three dashboard service sections keep their existing flows.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const requestedModel = params.get('model');
+    const timer = window.setTimeout(() => {
+      if (requestedModel === 'SHUTTLE' || requestedModel === 'WEEKDAYS' || requestedModel === 'HYBRID' || requestedModel === 'FLEXY') {
+        setModel(requestedModel);
+        setSelectedDays(requestedModel === 'HYBRID' || requestedModel === 'FLEXY' ? [] : [1, 2, 3, 4, 5]);
+        if (requestedModel === 'FLEXY') setStartDate(defaultFlexyDate());
+        setStep('location');
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   // subscriptionType -> Plan.tier, to look up the live price from the catalog.
-  const TIER_FOR_MODEL: Record<BookingModel, string> = { WEEKDAYS: 'Weekday', HYBRID: 'Hybrid', SHUTTLE: 'Standard' };
+  const TIER_FOR_MODEL: Record<BookingModel, string> = { WEEKDAYS: 'Weekday', HYBRID: 'Hybrid', FLEXY: 'Flexy', SHUTTLE: 'Standard' };
   const planForModel = model ? plans.find((p) => p.tier === TIER_FOR_MODEL[model]) : null;
   const planPrice: number | null = planForModel?.price ?? null;
+  const checkoutPrice = planPrice == null ? null : Math.round(planPrice * durationDays / (planForModel?.durationDays || 30));
+  const FLOW_STEPS: BookingStep[] = ['model', 'location', 'availability', 'duration', 'start', 'confirm', 'payment', 'result'];
+  const FLOW_LABELS = ['Plan', 'Locations', 'Availability', 'Duration', 'Schedule', 'Review', 'Payment', 'Confirmation'];
 
   const toggleDay = (day: number) => {
     if (model === 'HYBRID' && (day === 0 || day === 6)) {
@@ -115,6 +167,7 @@ export default function SubscribePage() {
 
   const selectModel = (m: BookingModel) => {
     setModel(m);
+    if (m === 'FLEXY') setStartDate(defaultFlexyDate());
     if (m === 'WEEKDAYS') setSelectedDays([1, 2, 3, 4, 5]);
     else if (m === 'SHUTTLE') setSelectedDays([1, 2, 3, 4, 5]);
     else setSelectedDays([]);
@@ -138,31 +191,65 @@ export default function SubscribePage() {
       coordinates: drop?.coordinates || [0, 0],
     },
     scheduleDays: selectedDays,
-    pickupTime,
-    startDate: new Date().toISOString(),
+    pickupTime: model === 'FLEXY' ? 'Flexible' : pickupTime,
+    startDate: new Date(`${startDate}T00:00:00`).toISOString(),
+    durationDays,
+    returnPickupTime,
+    preferences: {},
     paymentMethod: method,
   });
 
-  const finish = (response: any) => {
+  const finish = (response: { data: BookingData }) => {
     setResult(response);
     setStep('result');
     showToast('Subscription active!', 'success');
   };
+
+  useEffect(() => {
+    if (flexySubmitted && activeRide?._id && activeRide._id !== previousRideId) {
+      const timer = window.setTimeout(() => { setFlexyRideId(activeRide._id); setFlexySubmitted(false); setLoading(false); setStep('result'); }, 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, [flexySubmitted, activeRide?._id, previousRideId]);
+
+  useEffect(() => {
+    if (!flexySubmitted) return;
+    const timer = window.setTimeout(() => { setFlexySubmitted(false); setLoading(false); showToast('The ride request did not complete. Please try again.', 'error'); }, 20000);
+    return () => window.clearTimeout(timer);
+  }, [flexySubmitted, showToast]);
 
   const handleSubmit = async () => {
     if (!model) { showToast('Select a booking model', 'error'); return; }
     if (!pickup || !drop) { showToast('Set pickup and drop locations', 'error'); return; }
     if (model === 'HYBRID' && selectedDays.length !== 3) { showToast('Select exactly 3 weekdays for the Hybrid plan', 'error'); return; }
 
+    if (model === 'FLEXY') {
+      if (!isConnected) { showToast('Connecting to ride booking. Please try again in a moment.', 'error'); return; }
+      if (activeRide && !['COMPLETED', 'CANCELLED', 'NO_DRIVER'].includes(activeRide.status)) { showToast('You already have an active ride. Manage it in Cab Service.', 'error'); return; }
+      const requestedAt = new Date(`${startDate}T${pickupTime}:00`);
+      if (Number.isNaN(requestedAt.getTime())) { showToast('Choose a valid pickup date and time', 'error'); return; }
+      if (requestedAt.getTime() <= Date.now() + 5 * 60 * 1000) { showToast('Choose a pickup time at least five minutes from now', 'error'); return; }
+      setLoading(true);
+      setPreviousRideId(activeRide?._id || null);
+      setFlexySubmitted(true);
+      requestRide(pickup, drop, undefined, {
+        pickupIntent: 'SCHEDULED',
+        scheduledPickupAt: requestedAt.toISOString(),
+        preferences: { extraLuggage: false, childSeat: false, womenDriver: false, driverLanguage: '', note: '', paymentIntent: flexyPayment },
+      });
+      return;
+    }
+
     setLoading(true);
     try {
       if (paymentMethod === 'wallet') {
-        const response = await api.post<any>('/book', buildBody('wallet'));
+        const response = await api.post<BookingData>('/book', buildBody('wallet'));
         finish(response);
       } else {
         // Razorpay: create the order, complete checkout, then verify.
-        const orderRes = await api.post<any>('/book', buildBody('razorpay'));
+        const orderRes = await api.post<BookingData>('/book', buildBody('razorpay'));
         const data = orderRes.data;
+        if (!data.order?.orderId) throw new Error('The payment order could not be created.');
         const verifyAndFinish = async (payment: { orderId: string; paymentId: string; signature: string }) => {
           await api.post('/customer/subscriptions/verify-payment', {
             subscriptionId: data.subscriptionId,
@@ -171,19 +258,20 @@ export default function SubscribePage() {
             signature: payment.signature,
           });
           // Re-read the activated subscription (with driver assignment) for the result screen.
-          const booking = await api.get<any>('/booking');
+          const booking = await api.get<ActiveBooking>('/booking');
           finish({ data: { subscription: booking.data, assignment: booking.data?.assignedDriverId ? { driver: booking.data.assignedDriverId, area: booking.data.assignedAreaId?.name } : null } });
         };
 
-        if (window.Razorpay && data.order?.orderId) {
-          const rzp = new window.Razorpay({
+        const RazorpayCheckout = window.Razorpay;
+        if (process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID && RazorpayCheckout && data.order?.orderId) {
+          const rzp = new RazorpayCheckout({
             key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '',
             amount: data.order.amount,
             currency: data.order.currency || 'INR',
             name: 'TORQQ',
             description: `${model} subscription`,
             order_id: data.order.orderId,
-            handler: (resp: any) => {
+            handler: (resp: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
               verifyAndFinish({ orderId: resp.razorpay_order_id, paymentId: resp.razorpay_payment_id, signature: resp.razorpay_signature })
                 .catch((e) => showToast(e.message || 'Payment verification failed', 'error'))
                 .finally(() => setLoading(false));
@@ -198,117 +286,46 @@ export default function SubscribePage() {
         // Mock mode (no Razorpay script / dev): verify with mock identifiers.
         await verifyAndFinish({ orderId: data.order.orderId, paymentId: `pay_mock_${Date.now()}`, signature: 'mock_signature' });
       }
-    } catch (err: any) {
-      showToast(err.message || 'Booking failed', 'error');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Booking failed', 'error');
     } finally {
-      if (paymentMethod === 'wallet') setLoading(false);
+      setLoading(false);
     }
   };
 
   const modelInfo = model ? MODEL_INFO[model] : null;
 
+  if (String(model) === 'FLEXY') return <FlexyPassFlow plan={planForModel} walletBalance={walletBalance} onBack={() => { setModel(''); setStep('model'); }} />;
+
   return (
-    <div style={{ maxWidth: '540px', margin: '0 auto' }}>
-      <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#0F172A', marginBottom: '4px' }}>Book Your Commute</h2>
-      <p style={{ fontSize: '13px', color: '#475569', marginBottom: '24px' }}>Choose a plan, set your route, and we auto-assign the best driver.</p>
+    <div className="flow-page">
+      <div className="flow-hero"><div><span className="flow-eyebrow">Home · Office · Home</span><h1>Plan your Commuto</h1><p>Choose a weekday, hybrid, or flexible ride and review every detail before booking.</p></div><div className="flow-hero-visual"><Image src="/mobility-commuto.jpg" alt="Commuters approaching a shared office ride" fill sizes="220px" /></div></div>
+      <div className="commuto-progress" aria-label="Commuto booking progress"><div><span>Step {FLOW_STEPS.indexOf(step) + 1} of {FLOW_STEPS.length}</span><strong>{FLOW_LABELS[FLOW_STEPS.indexOf(step)]}</strong></div><div className="commuto-progress-track"><span style={{ width: `${((FLOW_STEPS.indexOf(step) + 1) / FLOW_STEPS.length) * 100}%` }} /></div></div>
+      <div style={{ maxWidth: step === 'start' ? '1080px' : '620px', margin: '14px auto' }} className="flow-card">
 
       {/* Step 1: Choose Model */}
       {step === 'model' && (
         <div>
-          <h3 style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A', marginBottom: '16px' }}>Select Commute Model</h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {(Object.keys(MODEL_INFO) as BookingModel[]).map((key) => {
+          <h2>Choose your plan</h2>
+          <p className="flow-muted">Select the commute that fits your week.</p>
+          <div className="uc-choice-list">
+            {(['WEEKDAYS', 'HYBRID', 'FLEXY'] as BookingModel[]).map((key) => {
               const info = MODEL_INFO[key];
               const Icon = info.icon;
+              const livePrice = plans.find((entry) => entry.tier === TIER_FOR_MODEL[key])?.price;
               return (
-                <button
+                <CustomerChoice
                   key={key}
                   onClick={() => selectModel(key)}
-                  className="glass-card"
-                  style={{ padding: '18px', textAlign: 'left', border: model === key ? `2px solid ${info.color}` : '1px solid #E2E8F0', cursor: 'pointer', background: '#fff', transition: 'all 0.2s ease' }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '6px' }}>
-                    <span style={{ width: '36px', height: '36px', borderRadius: '10px', background: `${info.color}15`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Icon size={18} color={info.color} />
-                    </span>
-                    <div style={{ flex: 1 }}>
-                      <strong style={{ fontSize: '14px', color: '#0F172A' }}>{info.title}</strong>
-                      <span style={{ float: 'right', fontSize: '12px', fontWeight: 700, color: info.color }}>{info.priceLabel}</span>
-                    </div>
-                  </div>
-                  <p style={{ fontSize: '12px', color: '#64748B', paddingLeft: '48px' }}>{info.description}</p>
-                </button>
+                  selected={model === key}
+                  icon={<Icon size={20} />}
+                  title={info.title}
+                  description={info.subtitle}
+                  detail={key === 'FLEXY' ? '20 or 30 trips / month' : livePrice != null ? `₹${livePrice.toLocaleString('en-IN')} / plan` : 'Price at checkout'}
+                />
               );
             })}
 
-            {/* Flexy Ride Option */}
-            <button
-              type="button"
-              onClick={() => router.push('/customer/book-ride')}
-              className="glass-card"
-              style={{
-                padding: '18px',
-                textAlign: 'left',
-                border: '1.5px solid #FDE68A',
-                cursor: 'pointer',
-                background: 'linear-gradient(135deg, #FFFBEB 0%, #FFFFFF 100%)',
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '6px' }}>
-                <span style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#FEF3C7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Navigation size={18} color="#D97706" />
-                </span>
-                <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <strong style={{ fontSize: '14px', color: '#92400E' }}>Flexy Ride</strong>
-                    <span style={{ fontSize: '10px', fontWeight: 800, background: '#FEF3C7', color: '#B45309', padding: '2px 8px', borderRadius: '6px', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
-                      On-Demand
-                    </span>
-                  </div>
-                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#D97706' }}>Pay-per-ride</span>
-                </div>
-              </div>
-              <p style={{ fontSize: '12px', color: '#78350F', paddingLeft: '48px', margin: 0, opacity: 0.9 }}>
-                Single-passenger on-demand ride (like Ola/Uber). Immediate pickup or advance scheduling — no monthly subscription needed.
-              </p>
-            </button>
-
-            {/* Emergency Ride Option */}
-            <button
-              type="button"
-              onClick={() => {
-                setEmergencyAcknowledged(false);
-                setShowEmergencyModal(true);
-              }}
-              className="glass-card"
-              style={{
-                padding: '18px',
-                textAlign: 'left',
-                border: '1.5px solid #FCA5A5',
-                cursor: 'pointer',
-                background: 'linear-gradient(135deg, #FEF2F2 0%, #FFFFFF 100%)',
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '6px' }}>
-                <span style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#FEE2E2', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <ShieldAlert size={18} color="#DC2626" />
-                </span>
-                <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <strong style={{ fontSize: '14px', color: '#991B1B' }}>Emergency Ride</strong>
-                    <span style={{ fontSize: '10px', fontWeight: 800, background: '#FEE2E2', color: '#B91C1C', padding: '2px 8px', borderRadius: '6px', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
-                      Urgent Only
-                    </span>
-                  </div>
-                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#DC2626' }}>Priority On-Demand</span>
-                </div>
-              </div>
-              <p style={{ fontSize: '12px', color: '#7F1D1D', paddingLeft: '48px', margin: 0, opacity: 0.9 }}>
-                Immediate priority dispatch for critical contingencies & corporate emergencies. Follows on-demand Flexy logic with mandatory corporate protocol authorization.
-              </p>
-            </button>
           </div>
         </div>
       )}
@@ -328,139 +345,42 @@ export default function SubscribePage() {
           </p>
 
           {/* Pickup picker */}
-          <button
+          <CustomerAction
+            tone="secondary"
+            className="uc-location"
             onClick={() => setLocationPicker('pickup')}
-            style={{ width: '100%', textAlign: 'left', padding: '14px', marginBottom: '12px', borderRadius: '12px', border: pickup ? '2px solid #16C15D' : '1px dashed #CBD5E1', background: pickup ? '#F0FDF4' : '#fff', cursor: 'pointer' }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span style={{ width: '32px', height: '32px', borderRadius: '8px', background: '#DCFCE7', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <MapPin size={16} color="#16C15D" />
-              </span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <p style={{ fontSize: '10px', fontWeight: 700, color: '#16C15D', textTransform: 'uppercase' }}>Pickup Location</p>
-                <p style={{ fontSize: '13px', color: '#0F172A', fontWeight: 600, marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {pickup ? pickup.address : 'Tap to set pickup'}
-                </p>
-              </div>
-            </div>
-          </button>
+            <span className="uc-choice__icon"><MapPin size={18} /></span>
+            <span className="uc-choice__body"><small>Home pickup</small><strong>{pickup?.address || 'Set pickup location'}</strong></span>
+          </CustomerAction>
 
           {/* Drop picker */}
-          <button
+          <CustomerAction
+            tone="secondary"
+            className="uc-location"
             onClick={() => setLocationPicker('drop')}
-            style={{ width: '100%', textAlign: 'left', padding: '14px', marginBottom: '20px', borderRadius: '12px', border: drop ? '2px solid #3B82F6' : '1px dashed #CBD5E1', background: drop ? '#EFF6FF' : '#fff', cursor: 'pointer' }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span style={{ width: '32px', height: '32px', borderRadius: '8px', background: '#DBEAFE', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <MapPin size={16} color="#3B82F6" />
-              </span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <p style={{ fontSize: '10px', fontWeight: 700, color: '#3B82F6', textTransform: 'uppercase' }}>Drop Location</p>
-                <p style={{ fontSize: '13px', color: '#0F172A', fontWeight: 600, marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {drop ? drop.address : 'Tap to set drop'}
-                </p>
-              </div>
-            </div>
-          </button>
+            <span className="uc-choice__icon"><MapPin size={18} /></span>
+            <span className="uc-choice__body"><small>Office drop</small><strong>{drop?.address || 'Set drop location'}</strong></span>
+          </CustomerAction>
 
-          <button
-            onClick={() => { if (!pickup || !drop) { showToast('Set both pickup and drop', 'error'); return; } setStep('schedule'); }}
-            className="btn-redesign-primary"
-            style={{ width: '100%', justifyContent: 'center', padding: '14px', opacity: pickup && drop ? 1 : 0.6 }}
+          <CustomerAction
+            onClick={() => { if (!pickup || !drop) { showToast('Set both pickup and drop', 'error'); return; } setStep('availability'); }}
+            className="uc-location-continue"
+            disabled={!pickup || !drop}
           >
             Continue <ArrowRight size={16} />
-          </button>
-          <button onClick={() => { setStep('model'); setModel(''); }} style={{ width: '100%', padding: '12px', marginTop: '8px', background: 'none', border: 'none', color: '#64748B', fontSize: '13px', cursor: 'pointer' }}>
-            <ArrowLeft size={12} style={{ display: 'inline', marginRight: '4px' }} /> Back to models
-          </button>
+          </CustomerAction>
+          <CustomerAction tone="quiet" className="uc-location-back" onClick={() => { setStep('model'); setModel(''); }}><ArrowLeft size={14} /> Back to plans</CustomerAction>
         </div>
       )}
 
-      {/* Step 3: Schedule */}
-      {step === 'schedule' && modelInfo && (
-        <div>
-          <h3 style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A', marginBottom: '16px' }}>
-            <Calendar size={16} style={{ display: 'inline', marginRight: '6px' }} />
-            {model === 'HYBRID' ? 'Pick Your 3 Days' : 'Confirm Schedule'}
-          </h3>
+      {step === 'availability' && modelInfo && <div><h2>Check your commute</h2><p className="flow-muted">Your home and office locations are ready. Driver matching and pickup availability are finalized after the booking is placed.</p><div className="flow-summary-row"><span>Home pickup</span><strong>{pickup?.address}</strong></div><div className="flow-summary-row"><span>Office drop</span><strong>{drop?.address}</strong></div><div className="flow-summary-row"><span>Plan</span><strong>{modelInfo.title}</strong></div><div className="flow-status" style={{ marginTop: 18 }}>{model === 'FLEXY' ? 'Your route is ready. You will pay for this ride after the trip.' : 'The plan is available in the current catalog. Driver assignment is checked after payment.'}</div><div className="flow-actions"><button className="flow-secondary" onClick={() => setStep('location')}>Back</button><button className="flow-primary" disabled={model !== 'FLEXY' && !planForModel} onClick={() => setStep('duration')}>{model === 'FLEXY' ? 'Continue' : 'Choose duration'} <ArrowRight size={16} /></button></div>{model !== 'FLEXY' && !planForModel && <p className="flow-error">This plan is not currently available.</p>}</div>}
 
-          {/* Day selection for HYBRID */}
-          {model === 'HYBRID' && (
-            <div style={{ marginBottom: '20px' }}>
-              <p style={{ fontSize: '12px', color: '#64748B', marginBottom: '10px' }}>Select exactly 3 days per week for your commute:</p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                {DAYS.filter((d) => d.value >= 1 && d.value <= 6).map((day) => (
-                  <button
-                    key={day.value}
-                    onClick={() => toggleDay(day.value)}
-                    style={{
-                      padding: '10px 16px', borderRadius: '10px',
-                      border: selectedDays.includes(day.value) ? '2px solid #3B82F6' : '1px solid #E2E8F0',
-                      background: selectedDays.includes(day.value) ? '#EFF6FF' : '#fff',
-                      color: selectedDays.includes(day.value) ? '#2563EB' : '#64748B',
-                      fontWeight: 600, fontSize: '13px', cursor: 'pointer',
-                    }}
-                  >
-                    {selectedDays.includes(day.value) && <Check size={12} style={{ marginRight: '4px' }} />}
-                    {day.label}
-                  </button>
-                ))}
-              </div>
-              <p style={{ marginTop: '8px', fontSize: '11px', color: selectedDays.length === 3 ? '#16C15D' : '#F59E0B', fontWeight: 600 }}>
-                {selectedDays.length}/3 days selected
-              </p>
-            </div>
-          )}
+      {step === 'duration' && modelInfo && <div><h2>{model === 'FLEXY' ? 'Your ride' : 'Choose your duration'}</h2><p className="flow-muted">{model === 'FLEXY' ? 'Flexy is pay per ride. There is no pass or upfront subscription charge.' : 'The total is calculated from the current plan catalog price.'}</p><div className="flow-options">{model === 'FLEXY' ? <div className="flow-option selected"><span className="flow-option-icon"><Navigation size={18} /></span><span><strong>One ride</strong><small>Pay after the trip</small></span></div> : ([15, 30, 90] as const).map((days) => <button key={days} className={`flow-option ${durationDays === days ? 'selected' : ''}`} onClick={() => setDurationDays(days)}><span className="flow-option-icon"><Calendar size={18} /></span><span><strong>{days === 30 ? '1 Month' : days === 90 ? '3 Months' : '15 Days'}</strong><small>{planPrice == null ? 'Price at checkout' : `₹${Math.round(planPrice * days / (planForModel?.durationDays || 30)).toLocaleString('en-IN')} total`}</small></span></button>)}</div><div className="flow-actions"><button className="flow-secondary" onClick={() => setStep('availability')}>Back</button><button className="flow-primary" onClick={() => setStep('start')}>{model === 'FLEXY' ? 'Choose travel date' : 'Choose start date'} <ArrowRight size={16} /></button></div></div>}
 
-          {/* Info for WEEKDAYS */}
-          {model === 'WEEKDAYS' && (
-            <div className="glass-card" style={{ padding: '16px', marginBottom: '20px' }}>
-              <p style={{ fontSize: '13px', color: '#0F172A', fontWeight: 600 }}>Monday through Friday</p>
-              <p style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>5 days/week. Auto-scheduled, auto-assigned driver in your area.</p>
-            </div>
-          )}
+      {step === 'start' && <div><h2>Select date and time</h2><p className="flow-muted">Set the start date, pickup and return times, and weekly travel pattern for your pass.</p><CommutoCalendar startDate={startDate} onStartDate={setStartDate} pickupTime={pickupTime} onPickupTime={setPickupTime} returnTime={returnPickupTime} onReturnTime={setReturnPickupTime} hybrid={model === 'HYBRID'} selectedDays={selectedDays} onToggleDay={toggleDay} /><div className="flow-actions"><button className="flow-secondary" onClick={() => setStep('duration')}>Back</button><button className="flow-primary" disabled={!startDate || [0, 6].includes(new Date(`${startDate}T12:00:00`).getDay()) || pickupTime >= returnPickupTime || (model === 'HYBRID' && selectedDays.length !== 3)} onClick={() => setStep('confirm')}>Review schedule <ArrowRight size={16} /></button></div></div>}
 
-          {/* Info for SHUTTLE */}
-          {model === 'SHUTTLE' && (
-            <div className="glass-card" style={{ padding: '16px', marginBottom: '20px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                <Bus size={16} color="#8B5CF6" />
-                <p style={{ fontSize: '13px', color: '#0F172A', fontWeight: 600 }}>Shuttle — Fixed Route</p>
-              </div>
-              <p style={{ fontSize: '12px', color: '#64748B' }}>You'll be picked up at the nearest admin-defined stop. Multiple passengers share the vehicle. Most affordable.</p>
-              <p style={{ fontSize: '11px', color: '#64748B', marginTop: '6px' }}>Schedule: Monday – Friday, managed stops.</p>
-            </div>
-          )}
-
-          {/* Pickup time */}
-          <div className="glass-card" style={{ padding: '16px', marginBottom: '20px' }}>
-            <label style={{ fontSize: '10px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-              <Clock size={12} style={{ display: 'inline', marginRight: '4px' }} />
-              Daily Pickup Time
-            </label>
-            <input
-              type="time"
-              value={pickupTime}
-              onChange={(e) => setPickupTime(e.target.value)}
-              style={{ width: '100%', padding: '12px', border: '1px solid #E2E8F0', borderRadius: '8px', fontSize: '14px', marginTop: '8px' }}
-            />
-          </div>
-
-          <button
-            onClick={() => setStep('confirm')}
-            disabled={model === 'HYBRID' && selectedDays.length !== 3}
-            className="btn-redesign-primary"
-            style={{ width: '100%', justifyContent: 'center', padding: '14px', opacity: model === 'HYBRID' && selectedDays.length !== 3 ? 0.5 : 1 }}
-          >
-            Review Booking <ArrowRight size={16} />
-          </button>
-          <button onClick={() => setStep('location')} style={{ width: '100%', padding: '12px', marginTop: '8px', background: 'none', border: 'none', color: '#64748B', fontSize: '13px', cursor: 'pointer' }}>
-            <ArrowLeft size={12} style={{ display: 'inline', marginRight: '4px' }} /> Back
-          </button>
-        </div>
-      )}
-
-      {/* Step 4: Confirm */}
       {step === 'confirm' && modelInfo && (
         <div>
           <h3 style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A', marginBottom: '16px' }}>Confirm Your Booking</h3>
@@ -473,7 +393,7 @@ export default function SubscribePage() {
               </span>
               <div>
                 <strong style={{ fontSize: '14px', color: '#0F172A' }}>{modelInfo.title}</strong>
-                <p style={{ fontSize: '11px', color: '#64748B' }}>{modelInfo.priceLabel}</p>
+                <p style={{ fontSize: '11px', color: '#64748B' }}>{model === 'FLEXY' ? 'One ride · pay after trip' : checkoutPrice != null ? `₹${checkoutPrice.toLocaleString('en-IN')} for ${durationDays} days` : 'Price confirmed at checkout'}</p>
               </div>
             </div>
 
@@ -482,16 +402,17 @@ export default function SubscribePage() {
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: '#64748B', fontWeight: 600 }}>Schedule</span>
                 <span style={{ color: '#0F172A', fontWeight: 700 }}>
-                  {selectedDays.map((d) => DAYS[d].label).join(', ')}
+                  {model === 'FLEXY' ? startDate : selectedDays.map((d) => DAYS[d].label).join(', ')}
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: '#64748B', fontWeight: 600 }}>Pickup Time</span>
                 <span style={{ color: '#0F172A', fontWeight: 700 }}>{pickupTime}</span>
               </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748B', fontWeight: 600 }}>{model === 'FLEXY' ? 'Travel date' : 'Start · duration'}</span><span style={{ color: '#0F172A', fontWeight: 700 }}>{startDate}{model === 'FLEXY' ? '' : ` · ${durationDays} days`}</span></div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: '#64748B', fontWeight: 600 }}>Ride Type</span>
-                <span style={{ color: '#0F172A', fontWeight: 700 }}>Shared (pooled)</span>
+                <span style={{ color: '#0F172A', fontWeight: 700 }}>{model === 'FLEXY' ? 'Single ride' : 'Shared (pooled)'}</span>
               </div>
             </div>
 
@@ -508,41 +429,46 @@ export default function SubscribePage() {
             </div>
           </div>
 
+          <div className="flow-actions"><button className="flow-secondary" onClick={() => setStep('start')}>Back</button><button className="flow-primary" onClick={() => setStep('payment')}>Continue to payment <ArrowRight size={16} /></button></div>
+        </div>
+      )}
+
+      {step === 'payment' && modelInfo && <div><h2>Payment method</h2><p className="flow-muted">{model === 'FLEXY' ? 'No charge now. The final fare is collected after your ride.' : 'Choose how you would like to pay.'}</p>
+          {model === 'FLEXY' ? <div className="flow-options"><button type="button" className={`flow-option ${flexyPayment === 'ON_RIDE' ? 'selected' : ''}`} onClick={() => setFlexyPayment('ON_RIDE')}><span className="flow-option-icon"><Wallet size={18} /></span><span><strong>Pay on ride</strong><small>Settle after the trip</small></span></button><button type="button" className={`flow-option ${flexyPayment === 'ONLINE_AFTER_RIDE' ? 'selected' : ''}`} onClick={() => setFlexyPayment('ONLINE_AFTER_RIDE')}><span className="flow-option-icon"><CreditCard size={18} /></span><span><strong>Pay online later</strong><small>Pay when the final fare is known</small></span></button></div> : <>
           {/* Payment method */}
           <div className="glass-card" style={{ padding: '16px', marginBottom: '16px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <strong style={{ fontSize: '13px', color: '#0F172A' }}>Payment</strong>
-              {planPrice != null && <span style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>₹{planPrice}</span>}
+              {checkoutPrice != null && <span style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>₹{checkoutPrice}</span>}
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
               <button onClick={() => setPaymentMethod('wallet')} style={{ flex: 1, padding: '12px', borderRadius: '10px', border: paymentMethod === 'wallet' ? '2px solid #16C15D' : '1px solid #E2E8F0', background: paymentMethod === 'wallet' ? '#F0FDF4' : '#fff', cursor: 'pointer', textAlign: 'left' }}>
                 <Wallet size={14} color="#16C15D" style={{ display: 'inline', marginRight: '6px' }} />
                 <span style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A' }}>Wallet</span>
-                <p style={{ fontSize: '11px', color: walletBalance != null && planPrice != null && walletBalance < planPrice ? '#DC2626' : '#64748B', marginTop: '4px' }}>
+                <p style={{ fontSize: '11px', color: walletBalance != null && checkoutPrice != null && walletBalance < checkoutPrice ? '#DC2626' : '#64748B', marginTop: '4px' }}>
                   Balance: ₹{walletBalance ?? '—'}
                 </p>
               </button>
-              <button onClick={() => setPaymentMethod('razorpay')} style={{ flex: 1, padding: '12px', borderRadius: '10px', border: paymentMethod === 'razorpay' ? '2px solid #3B82F6' : '1px solid #E2E8F0', background: paymentMethod === 'razorpay' ? '#EFF6FF' : '#fff', cursor: 'pointer', textAlign: 'left' }}>
+              {process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID && <button onClick={() => setPaymentMethod('razorpay')} style={{ flex: 1, padding: '12px', borderRadius: '10px', border: paymentMethod === 'razorpay' ? '2px solid #3B82F6' : '1px solid #E2E8F0', background: paymentMethod === 'razorpay' ? '#EFF6FF' : '#fff', cursor: 'pointer', textAlign: 'left' }}>
                 <CreditCard size={14} color="#3B82F6" style={{ display: 'inline', marginRight: '6px' }} />
                 <span style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A' }}>Pay online</span>
                 <p style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>Card / UPI / netbanking</p>
-              </button>
+              </button>}
             </div>
-            {paymentMethod === 'wallet' && walletBalance != null && planPrice != null && walletBalance < planPrice && (
+            {paymentMethod === 'wallet' && walletBalance != null && checkoutPrice != null && walletBalance < checkoutPrice && (
               <p style={{ fontSize: '11px', color: '#DC2626', marginTop: '8px' }}>
                 Insufficient balance. <Link href="/customer/wallet" style={{ color: '#16C15D', fontWeight: 700 }}>Add money →</Link>
               </p>
             )}
-          </div>
+          </div></>}
 
           <button onClick={handleSubmit} disabled={loading} className="btn-redesign-primary" style={{ width: '100%', justifyContent: 'center', padding: '14px' }}>
-            {loading ? <><Loader size={16} /> Booking...</> : <>Confirm & Subscribe <Check size={16} /></>}
+            {loading ? <><Loader size={16} /> Booking...</> : <>{model === 'FLEXY' ? 'Request Flexy ride' : 'Confirm booking'} <Check size={16} /></>}
           </button>
-          <button onClick={() => setStep('schedule')} style={{ width: '100%', padding: '12px', marginTop: '8px', background: 'none', border: 'none', color: '#64748B', fontSize: '13px', cursor: 'pointer' }}>
-            <ArrowLeft size={12} style={{ display: 'inline', marginRight: '4px' }} /> Back
-          </button>
-        </div>
-      )}
+          <button onClick={() => setStep('confirm')} className="flow-secondary" style={{ width: '100%', marginTop: '8px' }}>Back to review</button>
+        </div>}
+
+      {step === 'result' && model === 'FLEXY' && flexyRideId && <div className="flow-success"><span className="flow-success-icon"><Check size={30} /></span><h2>Flexy ride requested</h2><p className="flow-muted">Your request is in progress. You will pay after the trip.</p><p className="flow-ticket-code">Ride ID: {flexyRideId}</p><Link href="/customer/book-ride" className="flow-primary" style={{ display: 'flex', justifyContent: 'center', marginTop: 20 }}>Track your ride <ArrowRight size={16} /></Link></div>}
 
       {/* Step 5: Result */}
       {step === 'result' && result && (
@@ -551,6 +477,7 @@ export default function SubscribePage() {
             <Check size={48} color="#16C15D" style={{ margin: '0 auto 12px' }} />
             <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', marginBottom: '8px' }}>Subscription Active!</h3>
             <p style={{ fontSize: '13px', color: '#64748B' }}>Your {modelInfo?.title} commute is booked.</p>
+            <p className="flow-ticket-code" style={{ marginTop: 10 }}>Booking ID: {result.data?.subscription?._id || result.data?.subscription?.subscriptionId || 'Confirmed'}</p>
 
             {result.data?.assignment ? (
               <div style={{ textAlign: 'left', marginTop: '20px' }}>
@@ -575,11 +502,11 @@ export default function SubscribePage() {
               </div>
             )}
 
-            {result.data?.tripsGenerated?.length > 0 && (
+            {(result.data.tripsGenerated?.length ?? 0) > 0 && (
               <div style={{ textAlign: 'left', marginTop: '16px' }}>
                 <p style={{ fontSize: '10px', fontWeight: 700, color: '#3B82F6', textTransform: 'uppercase', marginBottom: '6px' }}>Upcoming Trips</p>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                  {result.data.tripsGenerated.map((date: string) => (
+                  {(result.data.tripsGenerated || []).map((date: string) => (
                     <span key={date} style={{ padding: '4px 10px', background: '#EFF6FF', borderRadius: '6px', fontSize: '11px', fontWeight: 600, color: '#2563EB' }}>{date}</span>
                   ))}
                 </div>
@@ -587,11 +514,13 @@ export default function SubscribePage() {
             )}
           </div>
 
-          <Link href="/customer/dashboard" className="btn-redesign-primary" style={{ width: '100%', justifyContent: 'center', padding: '14px', textDecoration: 'none', display: 'flex' }}>
-            Go to Dashboard
+          <Link href="/customer/subscription" className="btn-redesign-primary" style={{ width: '100%', justifyContent: 'center', padding: '14px', textDecoration: 'none', display: 'flex' }}>
+            View my Commuto
           </Link>
         </div>
       )}
+
+      </div>
 
       {/* Location picker modal (search + current location + map) */}
       {locationPicker && (
@@ -604,227 +533,6 @@ export default function SubscribePage() {
         />
       )}
 
-      {/* Corporate Emergency Protocol Dialog */}
-      {showEmergencyModal && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(15, 23, 42, 0.65)',
-          backdropFilter: 'blur(4px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 9999,
-          padding: '16px',
-        }}>
-          <div style={{
-            background: '#ffffff',
-            borderRadius: '16px',
-            width: '100%',
-            maxWidth: '460px',
-            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 10px 10px -5px rgba(0, 0, 0, 0.05)',
-            border: '1.5px solid #FEE2E2',
-            overflow: 'hidden',
-          }}>
-            {/* Header */}
-            <div style={{
-              background: 'linear-gradient(135deg, #FEF2F2 0%, #FFF5F5 100%)',
-              padding: '18px 20px',
-              borderBottom: '1px solid #FEE2E2',
-              display: 'flex',
-              alignItems: 'flex-start',
-              justifyContent: 'space-between',
-              gap: '12px',
-            }}>
-              <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                <div style={{
-                  width: '40px',
-                  height: '40px',
-                  borderRadius: '10px',
-                  background: '#FEE2E2',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}>
-                  <ShieldAlert size={22} color="#DC2626" />
-                </div>
-                <div>
-                  <h3 style={{ fontSize: '15px', fontWeight: 800, color: '#991B1B', margin: 0 }}>
-                    Emergency Ride Authorization
-                  </h3>
-                  <p style={{ fontSize: '11px', color: '#B91C1C', margin: '2px 0 0 0', fontWeight: 600 }}>
-                    Corporate Duty-of-Care & Travel Policy Protocol
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowEmergencyModal(false)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  color: '#94A3B8',
-                  padding: '4px',
-                  borderRadius: '6px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Body */}
-            <div style={{ padding: '20px' }}>
-              {/* Corporate Compliance Notice */}
-              <div style={{
-                background: '#FFFBEB',
-                border: '1px solid #FDE68A',
-                borderRadius: '10px',
-                padding: '12px',
-                marginBottom: '16px',
-                fontSize: '11px',
-                color: '#92400E',
-                lineHeight: '1.5',
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700, marginBottom: '4px' }}>
-                  <AlertTriangle size={14} color="#D97706" />
-                  MANDATORY CORPORATE POLICY DISCLOSURE
-                </div>
-                Emergency Ride dispatch operates under on-demand Flexy dispatch architecture with priority queue allocation. Pursuant to corporate transit compliance, this service is <strong>strictly provisioned for urgent, time-critical exigencies</strong> where scheduled commute tiers are unviable.
-              </div>
-
-              {/* Exigency Category */}
-              <div style={{ marginBottom: '16px' }}>
-                <label style={{
-                  display: 'block',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  color: '#475569',
-                  textTransform: 'uppercase',
-                  marginBottom: '6px',
-                  letterSpacing: '0.5px',
-                }}>
-                  Exigency Classification
-                </label>
-                <select
-                  value={emergencyReason}
-                  onChange={(e) => setEmergencyReason(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '10px 12px',
-                    borderRadius: '8px',
-                    border: '1px solid #CBD5E1',
-                    fontSize: '12px',
-                    color: '#0F172A',
-                    background: '#F8FAFC',
-                    outline: 'none',
-                  }}
-                >
-                  <option value="Medical / Urgent Health Contingency">Medical / Urgent Health Contingency</option>
-                  <option value="Business-Critical Client Exigency">Business-Critical Client Exigency</option>
-                  <option value="Transit Breakdown / Unscheduled Stranded">Transit Breakdown / Unscheduled Stranded</option>
-                  <option value="Late Shift / Safety & Duty of Care">Late Shift / Safety & Duty of Care</option>
-                  <option value="Other Unforeseen Exigency">Other Urgent Unforeseen Exigency</option>
-                </select>
-              </div>
-
-              {/* Policy Terms */}
-              <div style={{
-                fontSize: '11px',
-                color: '#64748B',
-                lineHeight: '1.5',
-                marginBottom: '16px',
-                padding: '10px',
-                background: '#F8FAFC',
-                borderRadius: '8px',
-              }}>
-                <p style={{ margin: '0 0 6px 0' }}>• Dispatched as an immediate on-demand ride (single-passenger, Flexy fare model).</p>
-                <p style={{ margin: '0 0 6px 0' }}>• Requests are priority-routed and recorded in corporate travel compliance logs.</p>
-                <p style={{ margin: 0 }}>• Non-urgent transit should be scheduled through standard commute plans or regular Flexy.</p>
-              </div>
-
-              {/* Acknowledgment Checkbox */}
-              <label style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '10px',
-                cursor: 'pointer',
-                marginBottom: '20px',
-                userSelect: 'none',
-              }}>
-                <input
-                  type="checkbox"
-                  checked={emergencyAcknowledged}
-                  onChange={(e) => setEmergencyAcknowledged(e.target.checked)}
-                  style={{
-                    marginTop: '2px',
-                    accentColor: '#DC2626',
-                    cursor: 'pointer',
-                    width: '16px',
-                    height: '16px',
-                  }}
-                />
-                <span style={{ fontSize: '11.5px', color: '#1E293B', fontWeight: 600, lineHeight: '1.4' }}>
-                  I certify that this booking constitutes an urgent exigency under corporate travel guidelines and authorizes priority dispatch.
-                </span>
-              </label>
-
-              {/* Buttons */}
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowEmergencyModal(false)}
-                  style={{
-                    flex: 1,
-                    padding: '12px',
-                    borderRadius: '10px',
-                    border: '1px solid #E2E8F0',
-                    background: '#FFFFFF',
-                    color: '#64748B',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={!emergencyAcknowledged}
-                  onClick={() => {
-                    setShowEmergencyModal(false);
-                    router.push(`/customer/book-ride?mode=emergency&reason=${encodeURIComponent(emergencyReason)}`);
-                  }}
-                  style={{
-                    flex: 2,
-                    padding: '12px',
-                    borderRadius: '10px',
-                    border: 'none',
-                    background: emergencyAcknowledged ? '#DC2626' : '#FCA5A5',
-                    color: '#FFFFFF',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    cursor: emergencyAcknowledged ? 'pointer' : 'not-allowed',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    boxShadow: emergencyAcknowledged ? '0 2px 8px rgba(220, 38, 38, 0.35)' : 'none',
-                    transition: 'all 0.2s ease',
-                  }}
-                >
-                  <ShieldAlert size={15} />
-                  Authorize & Dispatch
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

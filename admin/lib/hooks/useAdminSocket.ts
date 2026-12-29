@@ -98,8 +98,23 @@ export function useAdminSocket() {
       );
     });
 
-    socket.on('trip:update', (data: { tripId: string; status: string; event: string; updatedAt?: string }) => {
-      setActiveRides((prev) => {
+    socket.on('driver:location:update', (data: { driverId: string; coordinates: [number, number] }) => {
+      setActiveRides((prev) => prev.map((ride) => {
+        const driver = ride.acceptedDriverId;
+        const driverId = typeof driver === 'string' ? driver : driver?._id;
+        if (!driverId || driverId.toString() !== data.driverId) return ride;
+        return {
+          ...ride,
+          acceptedDriverId: {
+            ...(typeof driver === 'object' ? driver : {}),
+            _id: driverId,
+            currentLocation: { coordinates: data.coordinates },
+          },
+        };
+      }));
+    });
+
+    socket.on('trip:update', (data: { tripId: string; status: string; event: string; updatedAt?: string }) => {      setActiveRides((prev) => {
         const existing = prev.find((ride) => (ride._id || ride.tripId) === data.tripId);
         if (existing) return prev.map((ride) => (ride._id || ride.tripId) === data.tripId ? { ...ride, ...data } : ride);
         return [{ _id: data.tripId, type: 'SHUTTLE', ...data }, ...prev];
@@ -108,6 +123,15 @@ export function useAdminSocket() {
 
     socket.on('customer:operation', (operation: { type: string; title: string; summary: string; occurredAt?: string }) => {
       setCustomerOperations((previous) => [operation, ...previous].slice(0, 12));
+    });
+
+    socket.on('sos:alert', (data: { rideId?: string; coordinates?: [number, number]; createdAt?: string }) => {
+      setCustomerOperations((previous) => [{
+        type: 'SOS_TRIGGERED',
+        title: 'Emergency SOS during cab ride',
+        summary: `Ride ${String(data.rideId || '').slice(-6).toUpperCase()} needs immediate attention.`,
+        occurredAt: data.createdAt,
+      }, ...previous].slice(0, 12));
     });
 
     socket.on('admin:shuttles:active:response', (data: { shuttles: any[] }) => {

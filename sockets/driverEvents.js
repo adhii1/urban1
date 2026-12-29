@@ -94,7 +94,7 @@ async function handleShuttleAccept(socket, io, userId, data, event = 'shuttle:ac
       passengers: result.passengers,
       rides,
       passengerCount: result.passengers.length,
-      navigationUrl: result.shuttleSession.navigationUrl,
+      navigationUrl: shuttleService.buildShuttleNavUrlFromSession(result.shuttleSession),
     });
   } catch (error) {
     emitLifecycleError(socket, event, error);
@@ -215,38 +215,15 @@ function registerDriverEvents(io) {
           return;
         }
 
-        // If this driver has an active ride, they should be online but not
-        // available for new requests.
-        // However, detect and auto-cleanup stale rides that were never
-        // completed (e.g., after a browser crash or abandoned session).
-        let isAvailable = true;
-        const NOW = new Date();
-        const STALE_ACCEPTED_MS = 2 * 60 * 1000;  // 2 min: ACCEPTED/DRIVER_ARRIVING without progress
-        const STALE_IN_PROGRESS_MS = 5 * 60 * 1000; // 5 min: IN_PROGRESS without completion
-
+        // Reconnecting must not end a real trip. An accepted or in-progress
+        // ride can last much longer than a few minutes; cancellation or
+        // completion is the authoritative way to release the driver.
         const activeRide = await RideRequest.findOne({
           acceptedDriverId: driver._id,
           status: { $in: ['ACCEPTED', 'DRIVER_ARRIVING', 'IN_PROGRESS'] },
           isDeleted: false,
-        }).select('_id status acceptedAt updatedAt customerId').lean();
-
-        if (activeRide) {
-          const elapsed = NOW.getTime() - (activeRide.updatedAt || activeRide.acceptedAt || NOW).getTime();
-          const isStale =
-            (['ACCEPTED', 'DRIVER_ARRIVING'].includes(activeRide.status) && elapsed > STALE_ACCEPTED_MS) ||
-            (activeRide.status === 'IN_PROGRESS' && elapsed > STALE_IN_PROGRESS_MS);
-
-          if (isStale) {
-            logger.warn(`Auto-expiring stale ride ${activeRide._id} for driver ${userId} (status: ${activeRide.status}, elapsed: ${Math.round(elapsed / 1000)}s)`);
-            await RideRequest.findByIdAndUpdate(activeRide._id, {
-              $set: { status: 'EXPIRED', ttlAt: NOW },
-            });
-            ridePairing.clearPairing(driver._id.toString(), activeRide.customerId?.toString());
-            isAvailable = true;
-          } else {
-            isAvailable = false;
-          }
-        }
+        }).select('_id').lean();
+        const isAvailable = !activeRide;
 
         await Driver.findOneAndUpdate(
           { userId },
@@ -300,6 +277,14 @@ function registerDriverEvents(io) {
 
         if (!driver) return;
 
+        try {
+          io.of('/sockets/admin').emit('driver:location:update', {
+            driverId: driver._id.toString(),
+            coordinates: driverCoords,
+            timestamp: new Date(),
+          });
+        } catch { /* admin delivery is best-effort */ }
+
         const customers = ridePairing.getCustomersForDriver(driver._id.toString());
 
         const driverCoords = [longitude, latitude];
@@ -351,7 +336,7 @@ function registerDriverEvents(io) {
 
         if (activeRide) {
           const { estimateEtaMinutes, haversineKm: haversine } = require('../utils/geoHelper');
-          if (activeRide.status === 'DRIVER_ARRIVING') {
+          if (activeRide.status === 'DRIVER_ARRIVING' && !activeRide.arrivedAt) {
             const etaToPickup = estimateEtaMinutes(driverCoords, activeRide.pickupLocation.coordinates);
             payload.etaMinutes = etaToPickup;
             payload.etaType = 'pickup';
@@ -599,7 +584,6 @@ function registerDriverEvents(io) {
                 customerName: r.customerName,
                 pickup: r.pickupLocation,
                 drop: r.dropLocation,
-                otp: r.otp?.code,
                 fareEstimate: r.fare?.estimated,
               }));
 
@@ -609,7 +593,7 @@ function registerDriverEvents(io) {
                 rideRequestId: rideRequestId,
                 shuttleSessionId: shuttle._id,
                 shuttle,
-                rides: acceptedRides,
+                rides: acceptedRides.map(({ otp: _otp, ...ride }) => ride),
                 passengers,
                 passengerCount: passengers.length,
                 navigationUrl: shuttle.navigationUrl,
@@ -736,12 +720,13 @@ function registerDriverEvents(io) {
           rideRequestId: rideRequest._id,
           fareEstimate: rideRequest.fare?.estimated,
           tripDistance: rideRequest.fare?.details?.distanceKm,
+          rideClass: rideRequest.rideClass || 'GO',
+          rideClassName: rideRequest.fare?.details?.rideClassName,
           passengers: [{
             rideRequestId: rideRequest._id,
             customerName: rideRequest.customerName,
             pickup: rideRequest.pickupLocation,
             drop: rideRequest.dropLocation,
-            otp: otpCode,
             fareEstimate: rideRequest.fare?.estimated,
           }],
         });
@@ -749,6 +734,43 @@ function registerDriverEvents(io) {
         logger.error('ride:accept error', { error: err.message });
         socket.emit('ride:accept:error', { message: 'Failed to accept ride' });
       }
+    });
+
+    socket.on('ride:arrive', async (data) => {
+      if (rateLimited(socket, 'ride:arrive', rideActionLimiter, 'ride:arrive:error', 'Too many requests')) return;
+      const v = validateRideHeadToPickup(data);
+      if (!v.valid) return reject(socket, 'ride:arrive:error', v.error, 'Invalid ride id');
+      try {
+        const driver = await Driver.findOne({ userId: socket.userId }).select('_id');
+        if (!driver) throw new Error('Driver profile not found');
+        const ride = await RideRequest.findOne({ _id: v.value.rideRequestId, acceptedDriverId: driver._id });
+        if (!ride) throw new Error('Ride not found or not assigned to you');
+        let arrivedAt;
+        if (ride.shuttleSessionId) {
+          ({ arrivedAt } = await shuttleLifecycleService.arriveAtPickup({ driverId: driver._id, shuttleSessionId: ride.shuttleSessionId, rideRequestId: ride._id }));
+        } else {
+          const updated = await RideRequest.findOneAndUpdate({ _id: ride._id, acceptedDriverId: driver._id, status: 'DRIVER_ARRIVING' },
+            { $set: { arrivedAt: ride.arrivedAt || new Date() } }, { new: true });
+          if (!updated) throw new Error('Head to pickup before marking Reached');
+          arrivedAt = updated.arrivedAt;
+        }
+        emitToUser('customer', ride.customerId.toString(), 'ride:driver-arrived', { rideRequestId: ride._id, arrivedAt, message: 'Your driver has reached your pickup. Share your OTP when boarding.' });
+        socket.emit('ride:arrive:ack', { success: true, rideRequestId: ride._id.toString(), arrivedAt });
+      } catch (error) { socket.emit('ride:arrive:error', { message: error.message }); }
+    });
+
+    socket.on('driver:resume', async () => {
+      try {
+        const driver = await Driver.findOne({ userId: socket.userId }).select('_id');
+        if (!driver) return;
+        const shuttle = await shuttleService.getShuttleForDriver(driver._id);
+        const rides = await RideRequest.find({ acceptedDriverId: driver._id, status: { $in: ['ACCEPTED', 'DRIVER_ARRIVING', 'IN_PROGRESS'] } }).select('-otp').lean();
+        const rideView = (ride) => ({ rideRequestId: ride._id.toString(), customerName: ride.customerName, pickup: ride.pickupLocation, drop: ride.dropLocation, stops: ride.stops, status: ride.status, arrivedAt: ride.arrivedAt, fareEstimate: ride.fare?.estimated, rideClass: ride.rideClass || 'GO', rideClassName: ride.fare?.details?.rideClassName });
+        socket.emit('driver:resume:ack', {
+          activeRide: shuttle ? null : rides[0] ? rideView(rides[0]) : null,
+          activeShuttle: shuttle ? { shuttleSessionId: shuttle._id.toString(), status: 'ACTIVE', sequence: shuttle.sequence, rides: rides.filter((ride) => String(ride.shuttleSessionId) === String(shuttle._id)).map(rideView), totalRides: shuttle.totalRides, completedRides: shuttle.completedRides } : null,
+        });
+      } catch (error) { socket.emit('driver:resume:error', { message: 'Could not restore your active trip. Reconnect to retry.' }); }
     });
 
     socket.on('ride:head-to-pickup', async (data) => {
@@ -991,6 +1013,11 @@ function registerDriverEvents(io) {
           return;
         }
 
+        if (!targetRide.arrivedAt) {
+          socket.emit('ride:verify-otp:error', { message: 'Mark Reached before verifying the customer OTP' });
+          return;
+        }
+
         const targetRideBeforeStatus = targetRide ? targetRide.status : 'N/A';
 
         // 3. Verify OTP code
@@ -1005,8 +1032,8 @@ function registerDriverEvents(io) {
           rideRequestCount: 1,
           rideRequestIds: [rideRequestId],
           selectedRideRequestId: targetRideId,
-          storedOtp: storedOtp || 'N/A',
-          otpEntered: otp,
+          storedOtp: '[redacted]',
+          otpEntered: '[redacted]',
           otpComparisonResult: verificationResult ? 'Match' : 'Mismatch',
           rideRequestStatusBefore: targetRideBeforeStatus,
           rideRequestStatusAfter: verificationResult ? 'IN_PROGRESS' : targetRideBeforeStatus,
@@ -1018,9 +1045,9 @@ function registerDriverEvents(io) {
           incomingRideRequestId: rideRequestId,
           bundleId: originalRide?.bundleId,
           shuttleSessionId: null,
-          otpEntered: otp,
+          otpEntered: '[redacted]',
           matchedRideRequestId: targetRideId,
-          storedOtp: storedOtp,
+          storedOtp: '[redacted]',
           verificationResult: verificationResult ? 'Success' : 'Invalid OTP'
         });
 
@@ -1031,7 +1058,7 @@ function registerDriverEvents(io) {
 
         // 4. Update the matched RideRequest
         targetRide = await RideRequest.findOneAndUpdate(
-          { _id: targetRideId },
+          { _id: targetRideId, acceptedDriverId: driver._id, status: 'DRIVER_ARRIVING', arrivedAt: { $ne: null }, 'otp.code': otp },
           {
             $set: {
               'otp.verified': true,
@@ -1042,6 +1069,7 @@ function registerDriverEvents(io) {
           { new: true }
         );
 
+        if (!targetRide) { socket.emit('ride:verify-otp:error', { message: 'Ride state changed. Refresh and try again.' }); return; }
         logger.info('[BUNDLE_DEBUG] OTP Verified', { RideId: targetRideId });
         logger.info('[BUNDLE_DEBUG] Ride Started', { RideId: targetRideId });
 
@@ -1110,14 +1138,27 @@ function registerDriverEvents(io) {
         }
 
         const isLastDrop = true;
+        const completedAt = new Date();
+        const rideDurationMin = primaryRideRequest.pickupAt
+          ? Math.max(0, Math.round((completedAt - primaryRideRequest.pickupAt) / 60000))
+          : 0;
+        const estimatedFare = primaryRideRequest.fare;
+        const estimatedDistance = estimatedFare?.details?.distanceKm || 0;
+        const finalFare = primaryRideRequest.flexySubscriptionId ? 0 : calculateFinalFare(
+          estimatedDistance,
+          rideDurationMin,
+          estimatedFare,
+          completedAt
+        );
 
         const rideToComplete = await RideRequest.findOneAndUpdate(
           { _id: rideRequestId, status: 'IN_PROGRESS' },
           {
             $set: {
               status: 'COMPLETED',
-              completedAt: new Date(),
-              ttlAt: new Date(),
+              completedAt,
+              ttlAt: completedAt,
+              'fare.final': finalFare,
             },
           },
           { new: true }
@@ -1151,24 +1192,6 @@ function registerDriverEvents(io) {
         logger.info('[BUNDLE_DEBUG] Driver released', { DriverId: driver._id });
 
         ridePairing.clearPairing(driver._id.toString(), rideToComplete.customerId.toString());
-
-        const rideDurationMs = rideToComplete.completedAt - rideToComplete.pickupAt;
-        const rideDurationMin = Math.round(rideDurationMs / 60000);
-
-        // Calculate final fare based on actual duration and estimated distance
-        const estimatedDistance = rideToComplete.fare?.details?.distanceKm || 0;
-        const estimatedFare = rideToComplete.fare;
-        const finalFare = calculateFinalFare(
-          estimatedDistance,
-          rideDurationMin,
-          estimatedFare,
-          rideToComplete.completedAt
-        );
-
-        // Update ride request with final fare
-        await RideRequest.findByIdAndUpdate(rideToComplete._id, {
-          $set: { 'fare.final': finalFare }
-        });
 
         emitToUser('customer', rideToComplete.customerId.toString(), 'ride:completed', {
           rideRequestId: rideToComplete._id,
@@ -1392,495 +1415,11 @@ function registerDriverEvents(io) {
       }
     });
 
-    socket.on('shuttle:accept', async (data) => {
-      const userId = socket.userId;
-      return handleShuttleAccept(socket, io, userId, data);
-      try {
-        if (rateLimited(socket, 'shuttle:accept', rideActionLimiter, 'shuttle:accept:error', 'Too many requests')) return;
-        const v = validateShuttleAccept(data);
-        if (!v.valid) return reject(socket, 'shuttle:accept:error', v.error, 'Invalid payload');
-        const { rideRequestIds } = v.value;
+    socket.on('shuttle:accept', (data) => handleShuttleAccept(socket, io, socket.userId, data));
 
-        const driver = await Driver.findOne({ userId }).select('_id vehicleCapacity currentLocation');
-        if (!driver) {
-          socket.emit('shuttle:accept:error', { message: 'Driver profile not found' });
-          return;
-        }
+    socket.on('shuttle:pickup-verify', (data) => handleShuttlePickupVerify(socket, io, socket.userId, data));
 
-        const existingShuttle = await shuttleService.getActiveShuttleForDriver(driver._id);
-        if (!driver.isAvailable && !existingShuttle) {
-          socket.emit('shuttle:accept:error', { message: 'You are not available to accept rides' });
-          return;
-        }
-
-        if (existingShuttle) {
-          const remainingCapacity = (driver.vehicleCapacity || 6) - existingShuttle.rideRequestIds.length;
-          if (rideRequestIds.length > remainingCapacity) {
-            socket.emit('shuttle:accept:error', {
-              message: `Only ${remainingCapacity} seat(s) remaining in this shuttle`,
-            });
-            return;
-          }
-
-          // BUG (fixed): this used to call addRideToShuttleSession with only
-          // rideRequestIds[0]. The schema (shuttleAcceptSchema) allows up to
-          // 6 ride ids per call, so any ids beyond the first were silently
-          // never added to the shuttle (no shuttleSessionId, no sequence
-          // entry) yet the code below still tried to notify their
-          // customers — those customers simply never received
-          // 'ride:accepted' and their ride sat PENDING forever. Add each
-          // ride in the batch, one at a time (addRideToShuttleSession
-          // mutates + saves the same Mongoose document, so this must be
-          // sequential, not Promise.all).
-          let shuttle = existingShuttle;
-          const addedRideIds = [];
-          const failedRides = [];
-          for (const rideRequestId of rideRequestIds) {
-            try {
-              shuttle = await shuttleService.addRideToShuttleSession(
-                shuttle._id,
-                rideRequestId,
-                driver.currentLocation
-              );
-              addedRideIds.push(rideRequestId);
-            } catch (err) {
-              logger.error('Failed to add ride to existing shuttle', { rideRequestId, error: err.message });
-              failedRides.push({ rideRequestId, message: err.message });
-            }
-          }
-
-          if (addedRideIds.length === 0) {
-            socket.emit('shuttle:accept:error', {
-              message: 'Failed to add any of the requested rides to the shuttle',
-              failedRides,
-            });
-            return;
-          }
-
-          // Ensure every newly-added ride has an OTP before notifying its
-          // customer. addRideToShuttleSession only threads the ride into
-          // the shuttle sequence — it does not issue an OTP.
-          for (const rideId of addedRideIds) {
-            const r = await RideRequest.findById(rideId).select('otp').lean();
-            if (r && !r.otp?.code) {
-              await RideRequest.findByIdAndUpdate(rideId, {
-                $set: {
-                  otp: {
-                    code: generateOtp(),
-                    expiresAt: new Date(Date.now() + 30 * 60 * 1000),
-                    verified: false,
-                  },
-                },
-              });
-            }
-          }
-
-          const rides = await RideRequest.find({ _id: { $in: shuttle.rideRequestIds } })
-            .select('_id customerId customerName pickupLocation dropLocation fare otp')
-            .lean();
-
-          // BUG (fixed): ridePairing.setPairing(driverId, customerId) was
-          // previously called as
-          // `ridePairing.setPairing(driver._id.toString(), rideRequestIds[0])`
-          // — passing a RideRequest _id where a customer _id was expected.
-          // That corrupted the driver<->customer pairing maps (used to
-          // route driver:location:update events) with a bogus "customer"
-          // id, and never paired the real customer at all. Pair using each
-          // ride's actual customerId instead.
-          for (const rideId of addedRideIds) {
-            const ride = rides.find((r) => r._id.toString() === rideId);
-            if (ride && ride.customerId) {
-              await ridePairing.setPairing(driver._id.toString(), ride.customerId.toString());
-            }
-          }
-
-          socket.emit('shuttle:ride-added', {
-            shuttleSessionId: shuttle._id,
-            shuttle,
-            newRides: rides.filter((r) => addedRideIds.includes(r._id.toString())),
-            navigationUrl: shuttle.navigationUrl,
-            failedRides: failedRides.length > 0 ? failedRides : undefined,
-          });
-
-          for (const rideId of addedRideIds) {
-            const ride = rides.find((r) => r._id.toString() === rideId);
-            if (ride) {
-              emitToUser('customer', ride.customerId.toString(), 'ride:accepted', {
-                rideRequestId: ride._id,
-                driver: {
-                  id: driver._id,
-                  name: driver.name,
-                  vehicleNumber: driver.vehicleNumber,
-                  vehicleModel: driver.vehicleModel,
-                },
-                otp: ride.otp?.code,
-                pickup: ride.pickupLocation,
-                drop: ride.dropLocation,
-                isShuttle: true,
-                shuttleSessionId: shuttle._id,
-              });
-            }
-          }
-          return;
-        }
-
-        const validRides = await RideRequest.find({
-          _id: { $in: rideRequestIds },
-          status: 'PENDING',
-          isDeleted: false,
-        }).lean();
-
-        if (validRides.length === 0) {
-          socket.emit('shuttle:accept:error', { message: 'No valid rides found' });
-          return;
-        }
-
-        if (validRides.length > driver.vehicleCapacity) {
-          socket.emit('shuttle:accept:error', {
-            message: `Cannot accept ${validRides.length} rides — vehicle capacity is ${driver.vehicleCapacity}`,
-          });
-          return;
-        }
-
-        const locked = await Driver.findOneAndUpdate(
-          { userId, isAvailable: true },
-          { $set: { isAvailable: false } }
-        );
-        if (!locked) {
-          socket.emit('shuttle:accept:error', { message: 'You already have an active ride' });
-          return;
-        }
-
-        const shuttle = await shuttleService.createShuttleSession(
-          driver._id,
-          validRides.map((r) => r._id),
-          driver.currentLocation
-        );
-
-        const fullDriver = await Driver.findById(driver._id).lean();
-
-        // Generate each passenger's OTP before notifying them, so the
-        // ride:accepted payload can include it. Doing this after
-        // notification (as before) meant customers never received an OTP.
-        const { generateOtp: genOtpEarly } = require('../utils/otpHelper');
-        for (const ride of validRides) {
-          if (!ride.otp?.code) {
-            const code = genOtpEarly();
-            await RideRequest.findByIdAndUpdate(ride._id, {
-              $set: {
-                otp: { code, expiresAt: new Date(Date.now() + 30 * 60 * 1000), verified: false },
-              },
-            });
-            ride.otp = { code };
-          }
-        }
-
-        for (const ride of validRides) {
-          await ridePairing.setPairing(driver._id.toString(), ride.customerId.toString());
-
-          emitToUser('customer', ride.customerId.toString(), 'ride:accepted', {
-            rideRequestId: ride._id,
-            driver: {
-              id: driver._id,
-              name: fullDriver.name,
-              phone: fullDriver.userId?.phone,
-              vehicleNumber: fullDriver.vehicleNumber,
-              vehicleModel: fullDriver.vehicleModel,
-              currentLocation: fullDriver.currentLocation,
-            },
-            otp: ride.otp?.code,
-            pickup: ride.pickupLocation,
-            drop: ride.dropLocation,
-            isShuttle: true,
-            shuttleSessionId: shuttle._id,
-          });
-        }
-
-        const losingDriverIds = [];
-        for (const ride of validRides) {
-          const losing = ride.matchedDrivers
-            .filter((d) => d.driverId && d.driverId.toString() !== driver._id.toString())
-            .map((d) => d.driverId.toString());
-          losingDriverIds.push(...losing);
-        }
-        const uniqueLosingDrivers = [...new Set(losingDriverIds)];
-        if (uniqueLosingDrivers.length > 0) {
-          const losingDrivers = await Driver.find({ _id: { $in: uniqueLosingDrivers } }).select('userId').lean();
-          for (const ld of losingDrivers) {
-            if (ld.userId) {
-              for (const rideId of rideRequestIds) {
-                emitToUser('driver', ld.userId.toString(), 'ride:unavailable', {
-                  rideRequestId: rideId,
-                  message: 'This ride has been accepted by another driver',
-                });
-              }
-            }
-          }
-        }
-
-        io.of('/sockets/admin').emit('shuttle:new', {
-          shuttleSessionId: shuttle._id,
-          driverId: driver._id,
-          rideCount: validRides.length,
-        });
-
-        const rides = await RideRequest.find({ _id: { $in: shuttle.rideRequestIds } })
-          .select('_id customerId customerName pickupLocation dropLocation fare otp')
-          .lean();
-
-        // Structured per-passenger list — each entry carries its own OTP,
-        // pickup, and drop so the driver app can render distinct passenger
-        // cards instead of reusing one ride's data for everyone.
-        const passengers = rides.map((r) => ({
-          rideRequestId: r._id,
-          customerName: r.customerName,
-          pickup: r.pickupLocation,
-          drop: r.dropLocation,
-          otp: r.otp?.code,
-          fareEstimate: r.fare?.estimated,
-        }));
-
-        socket.emit('shuttle:accept:ack', {
-          success: true,
-          shuttleSessionId: shuttle._id,
-          shuttle,
-          rides,
-          passengers,
-          navigationUrl: shuttle.navigationUrl,
-        });
-      } catch (err) {
-        logger.error('shuttle:accept error', { error: err.message });
-        socket.emit('shuttle:accept:error', { message: 'Failed to accept rides' });
-      }
-    });
-
-    socket.on('shuttle:pickup-verify', async (data) => {
-      const userId = socket.userId;
-      return handleShuttlePickupVerify(socket, io, userId, data);
-      try {
-        if (rateLimited(socket, 'shuttle:pickup-verify', otpVerifyLimiter, 'shuttle:pickup-verify:error', 'Too many OTP attempts')) return;
-        const v = validateShuttlePickupVerify(data);
-        if (!v.valid) return reject(socket, 'shuttle:pickup-verify:error', v.error, 'Invalid payload');
-
-        const driver = await Driver.findOne({ userId }).select('_id');
-        if (!driver) {
-          socket.emit('shuttle:pickup-verify:error', { message: 'Driver profile not found' });
-          return;
-        }
-
-        const { shuttleSessionId, rideRequestId, otp } = v.value;
-
-        const rideBeforeLookup = await RideRequest.findById(rideRequestId).select('shuttleSessionId').lean();
-        const ambiguousMatch = await shuttleService.getActiveShuttleForDriver(driver._id);
-        console.log('[SHUTTLE_LOOKUP_TRACE] shuttle:pickup-verify', {
-          rideRequestId,
-          'ride.shuttleSessionId': rideBeforeLookup?.shuttleSessionId?.toString() || null,
-          incomingShuttleSessionId: shuttleSessionId,
-          driverId: driver._id.toString(),
-          oldQuery: { driverId: driver._id.toString(), status: { $in: shuttleService.ACTIVE_SHUTTLE_STATUSES }, isDeleted: false },
-          oldQueryResult: ambiguousMatch
-            ? { _id: ambiguousMatch._id.toString(), status: ambiguousMatch.status, driverId: ambiguousMatch.driverId.toString(), rideRequestIds: ambiguousMatch.rideRequestIds.map((id) => id.toString()) }
-            : null,
-        });
-
-        // Root-cause fix: resolve the shuttle by the _id the client sent
-        // (scoped to this driver and to an active status), not by
-        // {driverId, status} alone. The old query could resolve to a
-        // *different* ShuttleSession than the one rideRequest.shuttleSessionId
-        // actually pointed to whenever more than one row matched
-        // {driverId, status}, since findOne has no sort/uniqueness
-        // guarantee — producing a false "Shuttle session not found" even
-        // though the referenced session existed exactly where the client
-        // said it did.
-        const shuttle = await shuttleService.getActiveShuttleById(shuttleSessionId, driver._id);
-        console.log('[SHUTTLE_LOOKUP_TRACE] shuttle:pickup-verify (fixed query result)', {
-          query: { _id: shuttleSessionId, driverId: driver._id.toString(), status: { $in: shuttleService.ACTIVE_SHUTTLE_STATUSES }, isDeleted: false },
-          result: shuttle
-            ? { _id: shuttle._id.toString(), status: shuttle.status, driverId: shuttle.driverId.toString(), rideRequestIds: shuttle.rideRequestIds.map((id) => id.toString()) }
-            : null,
-        });
-        if (!shuttle) {
-          socket.emit('shuttle:pickup-verify:error', { message: 'Shuttle session not found' });
-          return;
-        }
-
-        const ride = await RideRequest.findOne({
-          _id: rideRequestId,
-          shuttleSessionId,
-          status: { $in: ['ACCEPTED', 'DRIVER_ARRIVING', 'IN_PROGRESS'] },
-        });
-
-        if (!ride) {
-          socket.emit('shuttle:pickup-verify:error', { message: 'Ride not found in this shuttle' });
-          return;
-        }
-
-        const verificationResult = ride.otp?.code === otp
-          && (!ride.otp?.expiresAt || new Date() < ride.otp.expiresAt);
-
-        console.log('[EXECUTION_TRACE] shuttle:pickup-verify', {
-          shuttleSessionId,
-          rideRequestId,
-          storedOtp: ride.otp?.code || 'N/A',
-          otpEntered: otp,
-          otpComparisonResult: verificationResult ? 'Match' : 'Mismatch',
-          rideRequestStatusBefore: ride.status,
-          rideRequestStatusAfter: verificationResult ? 'IN_PROGRESS' : ride.status,
-          shuttleSessionStatusBefore: shuttle.status,
-        });
-
-        if (ride.otp?.code !== otp) {
-          logger.info('[OTP_VERIFY]', { shuttleSessionId, rideRequestId, otpEntered: otp, storedOtp: ride.otp?.code, verificationResult: 'Invalid OTP' });
-          socket.emit('shuttle:pickup-verify:error', { message: 'Invalid OTP' });
-          return;
-        }
-
-        if (ride.otp?.expiresAt && new Date() > ride.otp.expiresAt) {
-          logger.info('[OTP_VERIFY]', { shuttleSessionId, rideRequestId, verificationResult: 'Expired' });
-          socket.emit('shuttle:pickup-verify:error', { message: 'OTP has expired' });
-          return;
-        }
-
-        const result = await shuttleService.verifyPickupOtp(shuttleSessionId, rideRequestId, otp);
-        const updatedShuttle = result.shuttle;
-
-        logger.info('[OTP_VERIFY]', { shuttleSessionId, rideRequestId, verificationResult: 'Success' });
-        logger.info('[BUNDLE_DEBUG] OTP Verified', { RideId: rideRequestId });
-
-        emitToUser('customer', ride.customerId.toString(), 'ride:started', {
-          rideRequestId: ride._id,
-          message: 'You have been picked up! Ride in progress.',
-        });
-
-        io.of('/sockets/admin').emit('ride:update', {
-          rideRequestId: ride._id,
-          status: 'IN_PROGRESS',
-        });
-
-        const { estimateEtaMinutes, haversineKm: haversine } = require('../utils/geoHelper');
-        const driverLocation = await Driver.findById(driver._id).select('currentLocation').lean();
-        const driverCoords = driverLocation?.currentLocation?.coordinates;
-        const dropCoords = ride.dropLocation.coordinates;
-        const dropEtaMinutes = driverCoords ? estimateEtaMinutes(driverCoords, dropCoords) : null;
-
-        const nextPickup = updatedShuttle.sequence.find(
-          (s) => s.type === 'PICKUP' && s.status === 'PENDING' && s.rideRequestId.toString() !== rideRequestId
-        );
-
-        socket.emit('shuttle:pickup-verify:ack', {
-          success: true,
-          rideRequestId,
-          dropEtaMinutes,
-          nextPickup: nextPickup || null,
-        });
-      } catch (err) {
-        logger.error('shuttle:pickup-verify error', { error: err.message });
-        socket.emit('shuttle:pickup-verify:error', { message: 'Failed to verify OTP' });
-      }
-    });
-
-    socket.on('shuttle:complete-drop', async (data) => {
-      const userId = socket.userId;
-      return handleShuttleCompleteDrop(socket, io, userId, data);
-      try {
-        if (rateLimited(socket, 'shuttle:complete-drop', rideActionLimiter, 'shuttle:complete-drop:error', 'Too many requests')) return;
-        const v = validateShuttleCompleteDrop(data);
-        if (!v.valid) return reject(socket, 'shuttle:complete-drop:error', v.error, 'Invalid payload');
-        const { shuttleSessionId, rideRequestId } = v.value;
-
-        const driver = await Driver.findOne({ userId }).select('_id');
-        if (!driver) {
-          socket.emit('shuttle:complete-drop:error', { message: 'Driver profile not found' });
-          return;
-        }
-
-        const shuttle = await shuttleService.getActiveShuttleById(shuttleSessionId, driver._id);
-        if (!shuttle) {
-          socket.emit('shuttle:complete-drop:error', { message: 'Shuttle session not found' });
-          return;
-        }
-
-        const ride = await RideRequest.findOne({
-          _id: rideRequestId,
-          shuttleSessionId,
-          status: 'IN_PROGRESS',
-        });
-
-        if (!ride) {
-          socket.emit('shuttle:complete-drop:error', { message: 'Ride not in progress or not in this shuttle' });
-          return;
-        }
-
-        const rideDurationMs = Date.now() - (ride.pickupAt?.getTime() || Date.now());
-        const rideDurationMin = Math.round(rideDurationMs / 60000);
-        const estimatedDistance = ride.fare?.details?.distanceKm || 0;
-        const finalFare = calculateFinalFare(
-          estimatedDistance,
-          rideDurationMin,
-          ride.fare,
-          new Date()
-        );
-
-        await RideRequest.findByIdAndUpdate(rideRequestId, {
-          $set: {
-            status: 'COMPLETED',
-            completedAt: new Date(),
-            ttlAt: new Date(),
-            'fare.final': finalFare,
-          },
-        });
-
-        const result = await shuttleService.completeDrop(shuttleSessionId, rideRequestId);
-        const updatedShuttle = result.shuttle;
-
-        ridePairing.clearPairing(driver._id.toString(), ride.customerId?.toString());
-
-        emitToUser('customer', ride.customerId.toString(), 'ride:completed', {
-          rideRequestId: ride._id,
-          message: 'You have reached your destination!',
-          durationMinutes: rideDurationMin,
-          fare: {
-            final: finalFare,
-            estimated: ride.fare?.estimated,
-            breakdown: ride.fare?.breakdown,
-            details: ride.fare?.details,
-          },
-        });
-
-        io.of('/sockets/admin').emit('ride:update', {
-          rideRequestId: ride._id,
-          status: 'COMPLETED',
-        });
-
-        const { estimateEtaMinutes } = require('../utils/geoHelper');
-        const driverLocation = await Driver.findById(driver._id).select('currentLocation').lean();
-        const driverCoords = driverLocation?.currentLocation?.coordinates;
-
-        const nextPickup = updatedShuttle.sequence.find(
-          (s) => s.type === 'PICKUP' && s.status === 'PENDING'
-        );
-        const nextDrop = updatedShuttle.sequence.find(
-          (s) => s.type === 'DROP' && s.status === 'PENDING'
-        );
-
-        if (result.allDropsCompleted) {
-          await Driver.findOneAndUpdate({ userId }, { isAvailable: true });
-          socket.emit('shuttle:complete:ack', { success: true, allDropsCompleted: true });
-        } else {
-          socket.emit('shuttle:complete-drop:ack', {
-            success: true,
-            rideRequestId,
-            allDropsCompleted: false,
-            nextPickup: nextPickup || null,
-            nextDrop: nextDrop || null,
-            updatedNavUrl: shuttleService.buildShuttleNavUrlFromSession(updatedShuttle),
-          });
-        }
-      } catch (err) {
-        logger.error('shuttle:complete-drop error', { error: err.message });
-        socket.emit('shuttle:complete-drop:error', { message: 'Failed to complete drop' });
-      }
-    });
+    socket.on('shuttle:complete-drop', (data) => handleShuttleCompleteDrop(socket, io, socket.userId, data));
 
     socket.on('shuttle:navigate', async (data) => {
       const userId = socket.userId;

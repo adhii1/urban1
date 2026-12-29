@@ -27,11 +27,13 @@ const { offerTripToDriver } = require('./TripAssignmentService');
 const paymentService = require('./paymentService');
 const { NotFoundError, ValidationError, ConflictError } = require('../utils/AppError');
 const logger = require('../utils/logger');
+const crypto = require('crypto');
 
 // subscriptionType -> Plan.tier. SHUTTLE maps to the Standard tier.
 const TYPE_TO_TIER = Object.freeze({
   WEEKDAYS: 'Weekday',
   HYBRID: 'Hybrid',
+  FLEXY: 'Flexy',
   SHUTTLE: 'Standard',
 });
 
@@ -118,7 +120,7 @@ async function resolvePlanForType(subscriptionType) {
   const tier = TYPE_TO_TIER[subscriptionType];
   if (!tier) {
     throw new ValidationError(
-      'Subscription type must be WEEKDAYS, HYBRID, or SHUTTLE. Use "Book Ride" for on-demand Flexy rides.',
+      'Subscription type must be WEEKDAYS, HYBRID, FLEXY, or SHUTTLE.',
       { code: 'INVALID_SUBSCRIPTION_TYPE' }
     );
   }
@@ -207,9 +209,67 @@ async function createSubscription({
   pickupTime,
   startDate,
   paymentMethod = 'wallet',
+  durationDays = 30,
+  returnPickupTime,
+  preferences,
+  tripAllowance,
 }) {
   const customer = await Customer.findOne({ userId });
   if (!customer) throw new NotFoundError('Customer');
+
+  if (subscriptionType === 'FLEXY' || subscriptionType === 'SHUTTLE') {
+    if (subscriptionType === 'FLEXY' && ![20, 30].includes(tripAllowance)) {
+      throw new ValidationError('Choose a 20 or 30 trip Flexy pass.', { code: 'INVALID_TRIP_ALLOWANCE' });
+    }
+    const plan = await resolvePlanForType(subscriptionType);
+    const method = PAYMENT_METHODS.includes(paymentMethod) ? paymentMethod : 'wallet';
+    const configured = subscriptionType === 'FLEXY' ? (tripAllowance === 20 ? plan.flexyPrices?.trips20 : plan.flexyPrices?.trips30) : plan.price;
+    const price = Number.isFinite(configured) && configured > 0
+      ? configured : Math.round(plan.price * tripAllowance / 20);
+    const start = normalizeStartDate(startDate);
+    const endDate = new Date(start);
+    endDate.setDate(endDate.getDate() + 30);
+    const subscription = await Subscription.create({
+      customerId: customer._id, planId: plan._id, subscriptionType,
+      isPass: true, scheduleDays: [], pickupTime: `PASS-${crypto.randomUUID()}`,
+      startDate: start, endDate, durationDays: 30,
+      tripAllowance: subscriptionType === 'FLEXY' ? tripAllowance : undefined,
+      tripsRemaining: subscriptionType === 'FLEXY' ? tripAllowance : undefined,
+      status: method === 'instant' ? 'ACTIVE' : 'PENDING_PAYMENT',
+      isCurrent: true,
+      payment: { method, amount: price, status: method === 'instant' ? 'completed' : 'pending',
+        paidAt: method === 'instant' ? new Date() : undefined },
+    });
+    if (method === 'razorpay') {
+      let order;
+      try {
+        order = await paymentService.createOrder({
+          amount: Math.round(price * 100), currency: 'INR', receipt: `sub_${subscription._id}`,
+          notes: { subscriptionId: subscription._id.toString(), customerId: customer._id.toString(), planName: plan.name },
+        });
+      } catch (error) { await releaseSubscription(subscription, 'CANCELLED'); throw error; }
+      subscription.payment.orderId = order.orderId;
+      await subscription.save();
+      return { subscription, plan, requiresPayment: true,
+        order: { orderId: order.orderId, amount: Math.round(price * 100), currency: 'INR' }, scheduledDates: [] };
+    }
+    if (method === 'wallet') {
+      const debited = await Customer.findOneAndUpdate(
+        { _id: customer._id, walletBalance: { $gte: price } },
+        { $inc: { walletBalance: -price } }, { new: true }
+      );
+      if (!debited) {
+        await releaseSubscription(subscription, 'CANCELLED');
+        throw new ValidationError(`Insufficient wallet balance. This pass costs ₹${price}.`, { code: 'INSUFFICIENT_WALLET_BALANCE' });
+      }
+      subscription.status = 'ACTIVE';
+      subscription.payment.status = 'completed';
+      subscription.payment.paidAt = new Date();
+      await subscription.save();
+    }
+    await Customer.findByIdAndUpdate(customer._id, { subscriptionId: subscription._id });
+    return { subscription, plan, requiresPayment: false, match: null, scheduledDates: [] };
+  }
 
   validateCoordinates(pickupLocation, 'Pickup');
   validateCoordinates(dropLocation, 'Drop');
@@ -218,12 +278,16 @@ async function createSubscription({
   const normalizedDays = normalizeScheduleDays(subscriptionType, scheduleDays);
   const plan = await resolvePlanForType(subscriptionType);
   const method = PAYMENT_METHODS.includes(paymentMethod) ? paymentMethod : 'wallet';
+  if (![15, 30, 90].includes(durationDays)) throw new ValidationError('Choose a 15, 30, or 90 day plan.', { code: 'INVALID_DURATION' });
+  if (returnPickupTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(returnPickupTime)) throw new ValidationError('Return time must be HH:MM.', { code: 'INVALID_RETURN_TIME' });
+  if (returnPickupTime && returnPickupTime <= pickupTime) throw new ValidationError('Return pickup must be later than morning pickup.', { code: 'RETURN_TIME_CONFLICT' });
+  const price = Math.round(plan.price * durationDays / (plan.durationDays || DEFAULT_DURATION_DAYS));
 
   await assertNoScheduleConflict(customer._id, pickupTime, normalizedDays);
 
   const start = normalizeStartDate(startDate);
   const endDate = new Date(start);
-  endDate.setDate(endDate.getDate() + (plan.durationDays || DEFAULT_DURATION_DAYS));
+  endDate.setDate(endDate.getDate() + durationDays);
 
   // Reserve the slot. customer_schedule_slot_unique is the authoritative guard:
   // two racing requests for the same time+day can't both land, even though the
@@ -241,12 +305,20 @@ async function createSubscription({
       pickupTime,
       startDate: start,
       endDate,
+      durationDays,
+      returnPickupTime,
+      preferences: preferences && typeof preferences === 'object' ? {
+        womenOnly: preferences.womenOnly === true,
+        wheelchairAccess: preferences.wheelchairAccess === true,
+        largeLuggage: preferences.largeLuggage === true,
+        note: typeof preferences.note === 'string' ? preferences.note.slice(0, 300) : '',
+      } : undefined,
       remainingPauseDays: plan.pauseDaysAllowed || 0,
       status: method === 'instant' ? 'ACTIVE' : 'PENDING_PAYMENT',
       isCurrent: true,
       payment: {
         method,
-        amount: plan.price,
+        amount: price,
         status: method === 'instant' ? 'completed' : 'pending',
         paidAt: method === 'instant' ? new Date() : undefined,
       },
@@ -267,12 +339,13 @@ async function createSubscription({
 
   // --- Payment state machine ---
   if (method === 'razorpay') {
-    const order = await paymentService.createOrder({
-      amount: Math.round(plan.price * 100),
-      currency: 'INR',
-      receipt: `sub_${subscription._id}`,
-      notes: { subscriptionId: subscription._id.toString(), customerId: customer._id.toString(), planName: plan.name },
-    });
+    let order;
+    try {
+      order = await paymentService.createOrder({
+        amount: Math.round(price * 100), currency: 'INR', receipt: `sub_${subscription._id}`,
+        notes: { subscriptionId: subscription._id.toString(), customerId: customer._id.toString(), planName: plan.name },
+      });
+    } catch (error) { await releaseSubscription(subscription, 'CANCELLED'); throw error; }
     subscription.payment.orderId = order.orderId;
     await subscription.save();
     // Matching/trips deferred until payment is verified.
@@ -280,21 +353,21 @@ async function createSubscription({
       subscription,
       plan,
       requiresPayment: true,
-      order: { orderId: order.orderId, amount: Math.round(plan.price * 100), currency: 'INR' },
+      order: { orderId: order.orderId, amount: Math.round(price * 100), currency: 'INR' },
       scheduledDates: [],
     };
   }
 
   if (method === 'wallet') {
     const debited = await Customer.findOneAndUpdate(
-      { _id: customer._id, walletBalance: { $gte: plan.price } },
-      { $inc: { walletBalance: -plan.price } },
+      { _id: customer._id, walletBalance: { $gte: price } },
+      { $inc: { walletBalance: -price } },
       { new: true }
     );
     if (!debited) {
       await releaseSubscription(subscription, 'CANCELLED');
       throw new ValidationError(
-        `Insufficient wallet balance. This plan costs ₹${plan.price}. Add money to your wallet and try again.`,
+        `Insufficient wallet balance. This plan costs ₹${price}. Add money to your wallet and try again.`,
         { code: 'INSUFFICIENT_WALLET_BALANCE' }
       );
     }
@@ -348,6 +421,9 @@ async function activateAfterPayment({ userId, subscriptionId, orderId, paymentId
   await subscription.save();
 
   await Customer.findByIdAndUpdate(customer._id, { subscriptionId: subscription._id });
+  if (subscription.isPass) {
+    return { verified: true, subscription, match: null };
+  }
   const match = await runMatchingAndSchedule(subscription);
   if (subscription.routeId) {
     const { generateForServiceDate } = require('./tripGenerator');

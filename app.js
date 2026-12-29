@@ -19,6 +19,14 @@ const v1Router = require('./routes/v1');
 const app = express();
 const isProduction = config.env === 'production' || config.env === 'prod';
 
+// Behind a reverse proxy chain (e.g. CloudFront -> nginx -> node) every request
+// arrives from 127.0.0.1, so rate limiting would lump all users into one bucket.
+// TRUST_PROXY is the number of proxy hops in front of this process.
+if (process.env.TRUST_PROXY) {
+  const hops = Number(process.env.TRUST_PROXY);
+  app.set('trust proxy', Number.isInteger(hops) ? hops : process.env.TRUST_PROXY);
+}
+
 // Security headers are split in two: the API only ever returns JSON, so it keeps
 // the strict policy. The static frontends we serve below are real HTML pages
 // that pull Google Fonts, Unsplash photos and the Socket.IO client, so they get
@@ -66,7 +74,7 @@ const pageHelmet = helmet({
       // cdn.socket.io: only a fallback now — the Socket.IO client is served
       // from this origin at /socket.io/socket.io.js, so versions always match.
       scriptSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com', 'https://cdn.socket.io'],
-      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://unpkg.com'],
       fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
       imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
       // 'self' covers the same-origin case (page and API both on this server).

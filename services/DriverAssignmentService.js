@@ -36,7 +36,10 @@ async function findAreaForPickup(pickupCoordinates) {
 async function findDriversForBundle(bundleRides, radiusKm = MATCH_RADIUS_KM) {
   if (!bundleRides || bundleRides.length === 0) return [];
 
-  const requiredCapacity = bundleRides.length;
+  const requiredCapacity = Math.max(
+    bundleRides.length,
+    ...bundleRides.map((ride) => (ride.rideClass === 'XL' ? 6 : 1)),
+  );
   const [lng, lat] = bundleRides[0].pickupLocation.coordinates;
 
   // Determine if pickup falls within a managed area

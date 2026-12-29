@@ -31,7 +31,9 @@ router.post('/subscriptions/verify-payment', subscriptionController.verifySubscr
 // GET /subscription only reports the primary one.
 router.get('/subscriptions', subscriptionController.listSubscriptions);
 router.post('/subscriptions/cancel', subscriptionController.cancelSubscription);
+router.put('/subscriptions/:id/tomorrow-timing', subscriptionController.updateTomorrowTiming);
 router.get('/subscriptions/booking-eligibility', subscriptionController.checkBookingEligibility);
+router.post('/flexy-rides', require('../../controllers/flexyPassController').scheduleRide);
 
 // Emergency Mode — lives on the subscription (armed per commute), not the
 // customer profile. Contacts remain customer-scoped (below).

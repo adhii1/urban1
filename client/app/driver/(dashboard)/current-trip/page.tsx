@@ -1,293 +1,74 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useState } from 'react';
+import Link from 'next/link';
+import { Navigation, CheckCircle2, MapPin, Users } from 'lucide-react';
 import { useDriverTrips, useDriverTrip, useStartTrip, useCompleteTrip, useUpdateManifest } from '@/lib/hooks/useDriverQueries';
 import TripManifestMap from '@/components/shared/TripManifestMap';
-import {
-  getTripPhase,
-  nextStopSequence,
-  pendingCountAtStop,
-  stopDisplayName,
-  type ManifestEntry,
-  type StopLike,
-  type TripPhase,
-} from '@/lib/geo';
-import { MapPin, Play, CheckCircle, Users, Loader, AlertCircle } from 'lucide-react';
+import { getTripPhase, stopDisplayName, toLatLng, type ManifestEntry } from '@/lib/geo';
+
+const statusText = (entry: ManifestEntry) => entry.canonicalStatus === 'DRIVER_ARRIVED' ? 'Reached · waiting for OTP' : entry.canonicalStatus === 'OTP_VERIFIED' ? 'OTP verified' : ({ PENDING: 'Waiting for pickup', BOARDED: 'On board', DROPPED: 'Dropped off', NO_SHOW: 'No-show' }[entry.status]);
 
 export default function DriverCurrentTripPage() {
-  const { data: tripsData, isLoading, isError, error } = useDriverTrips(1, 50);
-  const startTripMutation = useStartTrip();
-  const completeTripMutation = useCompleteTrip();
-  const updateManifestMutation = useUpdateManifest();
-
-  const activeTripFromList = useMemo(() => {
-    if (!tripsData?.data) return null;
-    return tripsData.data.find(
-      (t) => t.status === 'SCHEDULED' || t.status === 'IN_PROGRESS',
-    ) || null;
-  }, [tripsData?.data]);
-
-  const activeTripId = activeTripFromList?._id;
-  const isInProgress = activeTripFromList?.status === 'IN_PROGRESS';
-
-  const { data: tripDetail, isLoading: detailLoading } = useDriverTrip(
-    activeTripId || '',
-  );
-
-  const currentTrip = tripDetail || activeTripFromList;
-
-  const stops: StopLike[] = useMemo(
-    () => (currentTrip ? currentTrip.route?.stops || currentTrip.routeId?.stops || [] : []),
-    [currentTrip],
-  );
-  const manifest: ManifestEntry[] = useMemo(
-    () => (currentTrip ? (currentTrip.manifest || []).filter((m: ManifestEntry) => m.customer) : []),
-    [currentTrip],
-  );
-  const phase: TripPhase = useMemo(() => getTripPhase(manifest), [manifest]);
-  const next: number | null = useMemo(() => nextStopSequence(manifest, phase), [manifest, phase]);
-  const nextStop: StopLike | null = useMemo(() => {
-    if (next == null) return null;
-    return stops.find((s) => s.sequenceOrder === next) || null;
-  }, [stops, next]);
-
-  const isActing = startTripMutation.isPending || completeTripMutation.isPending || updateManifestMutation.isPending;
-
-  if (isLoading) {
-    return (
-      <div>
-        <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#FFF', marginBottom: '16px' }}>Current Trip</h2>
-        <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
-          <Loader size={24} color="#16C15D" />
-        </div>
-      </div>
-    );
-  }
-
-  if (isError) {
-    return (
-      <div>
-        <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#FFF', marginBottom: '16px' }}>Current Trip</h2>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '32px', color: '#EF4444', fontSize: '12px' }}>
-          <AlertCircle size={14} /> {(error as any)?.message || 'Failed to load'}
-        </div>
-      </div>
-    );
-  }
-
-  if (!currentTrip) {
-    return (
-      <div>
-        <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#FFF', marginBottom: '16px' }}>Current Trip</h2>
-        <div style={{
-          background: 'rgba(255,255,255,0.03)', borderRadius: '14px', padding: '40px',
-          textAlign: 'center', border: '1px solid rgba(255,255,255,0.08)',
-        }}>
-          <MapPin size={32} color="rgba(255,255,255,0.2)" style={{ marginBottom: '12px' }} />
-          <p style={{ fontSize: '13px', color: '#94A3B8' }}>No active trip. Check Dashboard for scheduled trips.</p>
-        </div>
-      </div>
-    );
-  }
-
-  const phaseLabel: Record<TripPhase, string> = {
-    PICKUP: 'Pickup phase',
-    DROP: 'Drop-off phase',
-    DONE: 'All passengers dropped',
+  const [otp, setOtp] = useState('');
+  const [confirmNoShow, setConfirmNoShow] = useState(false);
+  const trips = useDriverTrips(1, 50);
+  const list = trips.data?.data || [];
+  const selected = list.find((trip) => trip.type !== 'RIDE' && trip.status === 'IN_PROGRESS')
+    || list.find((trip) => trip.type !== 'RIDE' && ['SCHEDULED', 'ACCEPTED'].includes(trip.status));
+  const detail = useDriverTrip(selected?._id || '');
+  const trip = detail.data || selected;
+  const start = useStartTrip();
+  const complete = useCompleteTrip();
+  const update = useUpdateManifest();
+  const busy = start.isPending || complete.isPending || update.isPending;
+  const error = start.error || complete.error || update.error;
+  const manifest: ManifestEntry[] = trip?.manifest || [];
+  const phase = getTripPhase(manifest);
+  const ordered = manifest.map((entry, index) => ({ entry, order: (phase === 'PICKUP' ? entry.pickupStop : entry.dropStop)?.sequenceOrder ?? index + 1 }))
+    .filter(({ entry }) => entry.status === (phase === 'PICKUP' ? 'PENDING' : 'BOARDED')).sort((a, b) => a.order - b.order);
+  const next = ordered[0]?.entry;
+  const stop = phase === 'PICKUP' ? next?.pickupStop : next?.dropStop;
+  const coordinates = toLatLng(stop);
+  const customerId = typeof next?.customer === 'string' ? next.customer : next?.customer?._id;
+  const name = typeof next?.customer === 'object' ? next.customer?.name : null;
+  const active = trip?.status === 'IN_PROGRESS';
+  const stops = manifest.map((entry) => phase === 'PICKUP' ? entry.pickupStop : entry.dropStop).filter((value) => value != null);
+  const done = manifest.filter((entry) => ['DROPPED', 'NO_SHOW'].includes(entry.status)).length;
+  const act = (action: 'arrive' | 'verify-otp' | 'board' | 'drop' | 'no-show') => {
+    if (!trip || !customerId) return;
+    update.mutate({ tripId: trip._id, customerId, action, ...(action === 'verify-otp' ? { otp } : {}) }, {
+      onSuccess: () => { setOtp(''); setConfirmNoShow(false); },
+    });
   };
 
-  const bannerText = (() => {
-    if (phase === 'DONE') return 'Everyone has been dropped off — you can complete the trip.';
-    const count = next != null ? pendingCountAtStop(manifest, next, phase) : 0;
-    if (next == null) return 'No pending passengers in this phase.';
-    return `Next ${phase === 'PICKUP' ? 'pickup' : 'drop'}: ${stopDisplayName(nextStop)} — ${count} ${phase === 'PICKUP' ? 'waiting' : 'to drop'}`;
-  })();
-
-  return (
-    <div>
-      <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#FFF', marginBottom: '16px' }}>Current Trip</h2>
-
-      {updateManifestMutation.isError && (
-        <div style={{
-          padding: '10px', marginBottom: '16px', background: 'rgba(239,68,68,0.1)',
-          border: '1px solid rgba(239,68,68,0.2)', borderRadius: '10px',
-          color: '#EF4444', fontSize: '12px', textAlign: 'center',
-        }}>
-          {(updateManifestMutation.error as any)?.message || 'Action failed'}
-        </div>
-      )}
-
-      <div style={{
-        background: 'rgba(255,255,255,0.03)', borderRadius: '16px', padding: '16px',
-        border: '1px solid rgba(255,255,255,0.08)', marginBottom: '16px',
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-          <span style={{ fontSize: '12px', color: '#94A3B8', fontFamily: 'monospace' }}>
-            #{currentTrip._id?.slice(-6).toUpperCase()}
-          </span>
-          <span style={{
-            fontSize: '11px', fontWeight: 600,
-            color: currentTrip.status === 'IN_PROGRESS' ? '#16C15D' : '#F59E0B',
-          }}>
-            {currentTrip.status}
-          </span>
-        </div>
-        <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#FFF', marginBottom: '4px' }}>
-          {currentTrip.route?.name || currentTrip.routeId?.name || 'Route'}
-        </h3>
-        {currentTrip.status === 'IN_PROGRESS' && (
-          <p style={{ fontSize: '11px', color: '#94A3B8', marginBottom: '12px' }}>
-            {phaseLabel[phase]}
-          </p>
-        )}
-
-        <div style={{ marginBottom: '12px' }}>
-          <TripManifestMap stops={stops} manifest={manifest} phase={phase} height={240} />
-        </div>
-
-        {currentTrip.status === 'IN_PROGRESS' && (
-          <div style={{
-            padding: '10px 12px',
-            background: phase === 'DONE' ? 'rgba(22,193,93,0.08)' : 'rgba(245,158,11,0.08)',
-            border: `1px solid ${phase === 'DONE' ? 'rgba(22,193,93,0.25)' : 'rgba(245,158,11,0.25)'}`,
-            borderRadius: '10px', fontSize: '12px',
-            color: phase === 'DONE' ? '#16C15D' : '#F59E0B', fontWeight: 600,
-          }}>
-            {bannerText}
-          </div>
-        )}
+  return <div className="trip-guide">
+    <header className="trip-guide-heading"><div><h1>Current trip</h1><p>Reach the customer, verify their OTP, then continue.</p></div><Link className="trip-button secondary" href="/driver/ride-queue">Cab ride queue</Link></header>
+    {trips.isLoading ? <div className="trip-panel" role="status">Loading your trip…</div> : trips.isError ? <div className="trip-panel" role="alert"><p>Could not load your trips.</p><button className="trip-button" onClick={() => trips.refetch()}>Try again</button></div> : !trip ? <div className="trip-panel trip-empty"><MapPin size={32} /><h2>No active commute</h2><p>Your next assigned trip will appear here. Accepted cabs are in the ride queue.</p><Link className="trip-button" href="/driver/assigned-trips">View assigned trips</Link></div> : <>
+      {error && <div className="trip-error" role="alert">{error.message || 'Unable to update this trip. Please try again.'}</div>}
+      {detail.isError && <div className="trip-error" role="alert">Live trip details could not refresh. <button onClick={() => detail.refetch()}>Retry</button></div>}
+      <div className="trip-guide-grid">
+        <section className="trip-panel trip-current" aria-labelledby="next-stop-title">
+          <div className="trip-panel-top"><span className="trip-eyebrow">{phase === 'DONE' ? 'ROUTE FINISHED' : `NEXT ${phase === 'PICKUP' ? 'PICKUP' : 'DROP-OFF'}`}</span><span className="trip-status">{active ? 'Trip in progress' : 'Ready to start'}</span></div>
+          <h2 id="next-stop-title">{phase === 'DONE' ? 'All stops resolved' : name || 'Customer pickup'}</h2>
+          <p className="trip-address">{phase === 'DONE' ? 'You can now complete this trip.' : stopDisplayName(stop)}</p>
+          <div className="trip-steps" aria-label="Pickup progress">{['Reach pickup', 'Verify OTP', 'Board & continue'].map((label, index) => <span key={label} className={phase === 'PICKUP' && index === (next?.canonicalStatus === 'OTP_VERIFIED' ? 2 : next?.canonicalStatus === 'DRIVER_ARRIVED' ? 1 : 0) ? 'current' : ''}>{index + 1}. {label}</span>)}</div>
+          <TripManifestMap stops={stops} manifest={manifest} phase={phase} height={280} />
+          {coordinates && phase !== 'DONE' && <a className="trip-button secondary" target="_blank" rel="noopener noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${coordinates.lat},${coordinates.lng}&travelmode=driving`}><Navigation size={18} />Navigate to this {phase === 'PICKUP' ? 'pickup' : 'drop-off'}</a>}
+          {!active && <button className="trip-button" disabled={busy || detail.isError} onClick={() => start.mutate(trip._id)}>Start pickup route</button>}
+          {active && next && !detail.isError && <div className="trip-next-action">
+            {phase === 'PICKUP' && !['DRIVER_ARRIVED', 'OTP_VERIFIED', 'PENDING'].includes(next.canonicalStatus || '') && <button className="trip-button" disabled={busy} onClick={() => act('arrive')}>Reached customer</button>}
+            {phase === 'PICKUP' && next.canonicalStatus === 'DRIVER_ARRIVED' && <form onSubmit={(event) => { event.preventDefault(); act('verify-otp'); }}><label htmlFor="pickup-otp">Customer pickup OTP</label><p>Ask this customer for their code when they are ready to board.</p><div className="trip-otp-row"><input id="pickup-otp" inputMode="numeric" autoComplete="off" pattern="[0-9]{4,6}" minLength={4} maxLength={6} value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, ''))} placeholder="Enter OTP" required /><button className="trip-button" disabled={busy || otp.length < 4}>Verify OTP</button></div></form>}
+            {phase === 'PICKUP' && next.canonicalStatus === 'OTP_VERIFIED' && <button className="trip-button" disabled={busy} onClick={() => act('board')}>Confirm boarding & continue</button>}
+            {phase === 'PICKUP' && next.canonicalStatus === 'PENDING' && <Link className="trip-button" href="/driver/scan">Scan boarding QR</Link>}
+            {phase === 'DROP' && <button className="trip-button" disabled={busy} onClick={() => act('drop')}>Confirm customer dropped off</button>}
+            {phase === 'PICKUP' && ['DRIVER_ARRIVED', 'OTP_VERIFIED'].includes(next.canonicalStatus || '') && (confirmNoShow ? <div className="trip-no-show"><p>Confirm this customer is absent at the pickup. This will skip their ride.</p><button className="trip-button secondary" disabled={busy} onClick={() => setConfirmNoShow(false)}>Keep waiting</button><button className="trip-button danger" disabled={busy} onClick={() => act('no-show')}>Confirm no-show</button></div> : <button className="trip-text-button" disabled={busy} onClick={() => setConfirmNoShow(true)}>Customer hasn’t arrived</button>)}
+          </div>}
+          {active && phase === 'DONE' && <button className="trip-button" disabled={busy || detail.isError} onClick={() => complete.mutate(trip._id)}><CheckCircle2 size={18} />Complete trip</button>}
+          {busy && <p role="status">Saving trip progress…</p>}
+        </section>
+        <aside className="trip-panel"><div className="trip-panel-top"><h2><Users size={18} /> Your passengers</h2><span>{done}/{manifest.length} resolved</span></div><p className="trip-route-name">{trip.route?.name || trip.routeId?.name || trip.areaId?.name || 'Office commute'} · #{trip._id.slice(-6).toUpperCase()}</p><ol className="trip-passenger-list">{manifest.map((entry, index) => <li key={typeof entry.customer === 'string' ? entry.customer : entry.customer?._id || index} aria-current={entry === next ? 'step' : undefined}><span className="trip-passenger-number">{index + 1}</span><div><strong>{typeof entry.customer === 'object' ? entry.customer?.name || 'Customer' : 'Customer'}</strong><p>{stopDisplayName(entry.pickupStop)}</p><span className="trip-passenger-status">{statusText(entry)}</span></div></li>)}</ol><p className="trip-help">Drop-off navigation opens after all customers have boarded or been marked as no-show.</p></aside>
       </div>
-
-      {manifest.length > 0 && (
-        <div style={{
-          background: 'rgba(255,255,255,0.03)', borderRadius: '16px', padding: '16px',
-          border: '1px solid rgba(255,255,255,0.08)', marginBottom: '16px',
-        }}>
-          <p style={{
-            fontSize: '10px', color: '#94A3B8', textTransform: 'uppercase', fontWeight: 700, marginBottom: '12px',
-          }}>
-            <Users size={11} style={{ marginRight: 6, verticalAlign: -1 }} />
-            Passengers ({manifest.length})
-          </p>
-          {detailLoading && manifest.length > 0 && (
-            <p style={{ fontSize: '10px', color: '#94A3B8', textAlign: 'center', marginBottom: '8px' }}>
-              <Loader size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Refreshing...
-            </p>
-          )}
-          {manifest.map((entry, i) => {
-            const customerId =
-              (entry.customer && (entry.customer as { _id?: string })._id) ||
-              (entry.customer as string);
-            const customerName =
-              (entry.customer && (entry.customer as { name?: string }).name) || 'Passenger';
-            const targetStop = phase === 'PICKUP' ? entry.pickupStop : entry.dropStop;
-            const statusColor: Record<string, string> = {
-              PENDING: '#F59E0B', BOARDED: '#3B82F6', DROPPED: '#16C15D', 'NO_SHOW': '#EF4444',
-            };
-            return (
-              <div key={customerId || i} style={{
-                display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 0',
-                borderBottom: i < manifest.length - 1 ? '1px solid rgba(255,255,255,0.06)' : 'none',
-              }}>
-                <div style={{
-                  width: '32px', height: '32px', borderRadius: '50%',
-                  background: 'rgba(22,193,93,0.12)', display: 'flex', alignItems: 'center',
-                  justifyContent: 'center', fontSize: '12px', fontWeight: 700, color: '#16C15D',
-                }}>
-                  {customerName[0]?.toUpperCase() || 'P'}
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: '13px', color: '#FFF', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {customerName}
-                  </div>
-                  <div style={{ fontSize: '10px', color: '#94A3B8' }}>
-                    {phase === 'PICKUP' ? 'Pickup' : 'Drop'}: {stopDisplayName(targetStop)}
-                  </div>
-                </div>
-                <div style={{
-                  fontSize: '10px', fontWeight: 700, color: statusColor[entry.status] || '#94A3B8',
-                  padding: '2px 8px', borderRadius: '8px', background: 'rgba(255,255,255,0.04)',
-                }}>
-                  {entry.status}
-                </div>
-                {isInProgress && entry.status === 'PENDING' && phase === 'PICKUP' && (
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <button
-                      disabled={isActing}
-                      onClick={() => updateManifestMutation.mutate({ tripId: currentTrip._id, customerId, action: 'board' })}
-                      style={{
-                        padding: '6px 10px', background: '#16C15D', color: '#FFF', border: 'none',
-                        borderRadius: '8px', fontSize: '10px', fontWeight: 700,
-                        cursor: isActing ? 'not-allowed' : 'pointer',
-                      }}
-                    >
-                      Board
-                    </button>
-                    <button
-                      disabled={isActing}
-                      onClick={() => updateManifestMutation.mutate({ tripId: currentTrip._id, customerId, action: 'no-show' })}
-                      style={{
-                        padding: '6px 10px', background: 'rgba(239,68,68,0.15)', color: '#EF4444',
-                        border: '1px solid rgba(239,68,68,0.3)', borderRadius: '8px',
-                        fontSize: '10px', fontWeight: 700,
-                        cursor: isActing ? 'not-allowed' : 'pointer',
-                      }}
-                    >
-                      No-show
-                    </button>
-                  </div>
-                )}
-                {isInProgress && entry.status === 'BOARDED' && phase === 'DROP' && (
-                  <button
-                    disabled={isActing}
-                    onClick={() => updateManifestMutation.mutate({ tripId: currentTrip._id, customerId, action: 'drop' })}
-                    style={{
-                      padding: '6px 10px', background: '#3B82F6', color: '#FFF', border: 'none',
-                      borderRadius: '8px', fontSize: '10px', fontWeight: 700,
-                      cursor: isActing ? 'not-allowed' : 'pointer',
-                    }}
-                  >
-                    Drop
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      <div style={{ display: 'flex', gap: '12px' }}>
-        {currentTrip.status === 'SCHEDULED' && (
-          <button
-            onClick={() => startTripMutation.mutate(currentTrip._id)}
-            disabled={isActing}
-            style={{
-              flex: 1, padding: '14px',
-              background: isActing ? '#16A04E' : '#16C15D',
-              color: '#FFF', border: 'none', borderRadius: '12px', fontWeight: 700,
-              fontSize: '13px', cursor: isActing ? 'not-allowed' : 'pointer',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-            }}
-          >
-            {isActing ? <><Loader size={16} /> Starting...</> : <><Play size={16} /> Start Trip</>}
-          </button>
-        )}
-        {currentTrip.status === 'IN_PROGRESS' && (
-          <button
-            onClick={() => completeTripMutation.mutate(currentTrip._id)}
-            disabled={isActing}
-            style={{
-              flex: 1, padding: '14px',
-              background: isActing ? '#14A044' : '#16C15D',
-              color: '#FFF', border: 'none', borderRadius: '12px', fontWeight: 700,
-              fontSize: '13px', cursor: isActing ? 'not-allowed' : 'pointer',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-            }}
-          >
-            {isActing ? <><Loader size={16} /> Completing...</> : <><CheckCircle size={16} /> Complete Trip</>}
-          </button>
-        )}
-      </div>
-    </div>
-  );
+    </>}
+  </div>;
 }

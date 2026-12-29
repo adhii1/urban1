@@ -199,11 +199,12 @@ test('insufficient wallet balance rejects and leaves no current subscription', a
 test('regenerateForSubscription creates trips with passengers[] on schedule days', async () => {
   const { customerUser, driver } = await seedWorld();
   const { subscription } = await subscriptionService.createSubscription({ userId: customerUser._id, ...bookingBody() });
-  const res = await regenerateForSubscription(subscription._id, { days: 14 });
-  assert.ok(res.created >= 1, 'should create at least one trip in the next 14 days');
+  await regenerateForSubscription(subscription._id, { days: 14 });
 
   const trips = await Trip.find({ driverId: driver._id });
-  assert.ok(trips.length >= 1);
+  // createSubscription also schedules generation in the background, so the
+  // explicit regeneration may find an already-created trip and report 0 new.
+  assert.ok(trips.length >= 1, 'should have a trip in the next 14 days');
   const trip = trips[0];
   assert.equal(trip.passengers.length, 1);
   assert.equal(trip.passengers[0].subscriptionId.toString(), subscription._id.toString());

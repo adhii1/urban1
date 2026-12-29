@@ -5,8 +5,11 @@ import { useAuthGuard } from '../../lib/hooks/useAuthGuard';
 import { useAdminSocket } from '../../lib/hooks/useAdminSocket';
 import { useDrivers } from '../../lib/hooks/useAdminQueries';
 import { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { Search, RefreshCw, X, MapPin, Navigation, Users, Radio } from 'lucide-react';
 import { adminApi } from '../../lib/api/adminApi';
+
+const LiveRidesMap = dynamic(() => import('../../components/LiveRidesMap'), { ssr: false });
 
 const STATUS_FILTERS = ['ALL', 'SCHEDULED', 'PENDING', 'ACCEPTED', 'DRIVER_ARRIVING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] as const;
 
@@ -151,6 +154,15 @@ export default function RidesPage() {
             </div>
           </div>
         </div>
+
+        {/* Live operations map */}
+        <section className="glass-card" style={{ padding: '14px', marginBottom: '20px' }} aria-label="Live ride map">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '10px' }}>
+            <h3 style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>Live map</h3>
+            <span style={{ fontSize: '11px', color: 'var(--text-light)' }}>{filteredRides.length} ride{filteredRides.length === 1 ? '' : 's'} in view · drivers shown at their last known position</span>
+          </div>
+          <LiveRidesMap rides={filteredRides} />
+        </section>
 
         {/* Rides list */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>

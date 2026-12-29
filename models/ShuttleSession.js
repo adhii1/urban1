@@ -58,6 +58,7 @@ const shuttleSessionSchema = new mongoose.Schema(
           default: 'PENDING',
         },
         completedAt: { type: Date },
+        arrivedAt: { type: Date },
         otpVerified: { type: Boolean, default: false },
         sequenceOrder: { type: Number },
       },

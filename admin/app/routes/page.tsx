@@ -118,6 +118,10 @@ export default function RoutesPage() {
       setError('Route name is required.');
       return;
     }
+    if (!form.startLocation.trim() || !form.endLocation.trim()) {
+      setError('Add the first and last stop names.');
+      return;
+    }
     for (const s of stops) {
       if (s.name.trim() && (s.lat == null || s.lng == null)) {
         setError(`Stop "${s.name}" is missing coordinates. Click "Pick on map" to set them.`);
@@ -125,6 +129,7 @@ export default function RoutesPage() {
       }
     }
     const validStops = stops.filter((s) => s.name.trim() && s.lat != null && s.lng != null);
+    if (validStops.length < 2) { setError('A bus route needs at least two mapped stops.'); return; }
     const payload = {
       name: form.name,
       startLocation: form.startLocation,
@@ -171,11 +176,11 @@ export default function RoutesPage() {
       <div className="fade-in">
         <div className="flex-between" style={{ marginBottom: '28px' }}>
           <div>
-            <h2 style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-main)', letterSpacing: '-0.5px' }}>Routes Management</h2>
-            <p style={{ fontSize: '12px', color: 'var(--text-light)' }}>Define and manage commuter routes and stops</p>
+            <h2 style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-main)', letterSpacing: '-0.5px' }}>Shuttle bus routes</h2>
+            <p style={{ fontSize: '12px', color: 'var(--text-light)' }}>Create the routes and boarding stops shown in Shuttle booking</p>
           </div>
           <button onClick={openCreate} className="btn btn-primary" style={{ padding: '8px 16px', fontSize: '12px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '6px', background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)' }}>
-            <Plus size={14} /> Add Route
+            <Plus size={14} /> Create bus route
           </button>
         </div>
 

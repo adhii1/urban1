@@ -20,7 +20,7 @@
     --bg-blue-light: #EFF6FF;
 
     /* Typography */
-    --font-main: 'Poppins', sans-serif;
+    --font-main: var(--font-dm-sans), Arial, sans-serif;
 
     /* Shadows */
     --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
@@ -212,12 +212,12 @@ button {
     font-size: 16px;
     font-weight: 600;
     border-radius: var(--radius-md);
-    transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+    transition: none;
 }
 
 .btn-primary:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-lg);
+    transform: none;
+    box-shadow: none;
 }
 
 .trust-indicators {
@@ -286,12 +286,12 @@ button {
 .commute-card {
     border-radius: var(--radius-xl);
     padding: 40px;
-    transition: transform var(--transition-normal), box-shadow var(--transition-normal);
+    transition: none;
 }
 
 .commute-card:hover {
-    transform: translateY(-5px);
-    box-shadow: var(--shadow-lg);
+    transform: none;
+    box-shadow: none;
 }
 
 .card-green {
@@ -380,7 +380,7 @@ button {
     font-size: 16px;
     font-weight: 600;
     border-radius: var(--radius-md);
-    transition: background-color var(--transition-fast), transform var(--transition-fast);
+    transition: none;
 }
 
 .btn-green {
@@ -389,7 +389,7 @@ button {
 
 .btn-green:hover {
     background-color: #169c46;
-    transform: scale(1.02);
+    transform: none;
 }
 
 .btn-blue {
@@ -398,7 +398,7 @@ button {
 
 .btn-blue:hover {
     background-color: #1d4ed8;
-    transform: scale(1.02);
+    transform: none;
 }
 
 /* --- Features Section --- */
@@ -420,12 +420,12 @@ button {
     border-radius: var(--radius-lg);
     text-align: center;
     box-shadow: var(--shadow-sm);
-    transition: transform var(--transition-normal), box-shadow var(--transition-normal);
+    transition: none;
 }
 
 .feature-box:hover {
-    transform: translateY(-8px);
-    box-shadow: var(--shadow-md);
+    transform: none;
+    box-shadow: var(--shadow-sm);
 }
 
 .feature-icon {
@@ -529,12 +529,12 @@ button {
     justify-content: center;
     box-shadow: var(--shadow-lg);
     z-index: 999;
-    transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+    transition: none;
 }
 
 .floating-enquiry-btn:hover {
-    transform: scale(1.1);
-    box-shadow: 0 12px 20px -5px rgba(0, 0, 0, 0.2);
+    transform: none;
+    box-shadow: var(--shadow-lg);
 }
 
 @media (max-width: 768px) {

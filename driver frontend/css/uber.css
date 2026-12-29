@@ -1,0 +1,30 @@
+/* Uber Base inspired override for the served driver app. */
+:root {
+  --color-primary: #111111;
+  --color-primary-rgb: 17, 17, 17;
+  --color-secondary: #111111;
+  --color-accent: #111111;
+  --bg-app: #f6f6f6;
+  --bg-card: #ffffff;
+  --bg-card-solid: #ffffff;
+  --border-color: #e2e2e2;
+  --text-main: #1a1a1a;
+  --text-light: #545454;
+  --bg-hover: #f0f0f0;
+  --shadow-premium: none;
+  --shadow-card-hover: none;
+  --border-radius-sm: 8px;
+  --border-radius-md: 12px;
+  --border-radius-lg: 12px;
+}
+
+body { background: #f6f6f6; color: #1a1a1a; }
+.btn-primary, .btn-success, .btn-accept { background: #111; border-color: #111; color: #fff; border-radius: 8px; box-shadow: none; }
+.btn-primary:hover, .btn-success:hover, .btn-accept:hover { background: #2a2a2a; border-color: #2a2a2a; transform: none; box-shadow: none; }
+.btn-secondary { background: #fff; color: #111; border: 1px solid #d4d4d4; border-radius: 8px; }
+.card, .glass-card, .stat-card, .trip-card, .driver-card { background: #fff; border: 1px solid #e2e2e2; border-radius: 12px; box-shadow: none; }
+.sidebar { background: #fff; border-right: 1px solid #e2e2e2; }
+.sidebar-item.active, .sidebar-item:hover { background: #111; color: #fff; }
+.topbar, .navbar { background: #fff; border-bottom: 1px solid #e2e2e2; box-shadow: none; }
+.badge-success, .status-online { background: #eef7f1; color: #14603f; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #111; outline-offset: 3px; }

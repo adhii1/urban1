@@ -181,14 +181,16 @@ export function useUpdateManifest() {
       tripId,
       customerId,
       action,
+      otp,
     }: {
       tripId: string;
       customerId: string;
-      action: 'board' | 'drop' | 'no-show';
+      action: 'arrive' | 'verify-otp' | 'board' | 'drop' | 'no-show';
+      otp?: string;
     }) =>
       api.patch(
         `/driver/trips/${tripId}/manifest/${customerId}/${action}`,
-        {},
+        otp ? { otp } : {},
       ),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.driver.trip(variables.tripId) });

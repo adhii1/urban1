@@ -8,13 +8,14 @@ export type StopLike = {
   coordinates?: [number, number] | number[];
 };
 
-export type ManifestCustomerRef = { _id?: string } | string | null | undefined;
+export type ManifestCustomerRef = { _id?: string; name?: string } | string | null | undefined;
 
 export type ManifestEntry = {
   customer?: ManifestCustomerRef;
   pickupStop?: StopLike | null;
   dropStop?: StopLike | null;
   status: 'PENDING' | 'BOARDED' | 'DROPPED' | 'NO_SHOW';
+  canonicalStatus?: 'PENDING' | 'BOARDED' | 'DROPPED' | 'ASSIGNED' | 'DRIVER_EN_ROUTE' | 'DRIVER_ARRIVED' | 'OTP_VERIFIED' | 'RIDE_STARTED' | 'DROPPING_OFF' | 'COMPLETED' | 'NO_SHOW';
 };
 
 export const GOOGLE_MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '';

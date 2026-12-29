@@ -18,11 +18,21 @@ const rideRequestSchema = Joi.object({
   drop: location,
   stops: Joi.array().items(stop).max(10).optional(),
   pickupIntent: Joi.string().valid('IMMEDIATE', 'SCHEDULED').required(),
+  rideClass: Joi.string().valid('GO', 'PREMIER', 'XL').default('GO'),
   scheduledPickupAt: Joi.when('pickupIntent', {
     is: 'SCHEDULED',
     then: Joi.date().iso().greater('now').required(),
     otherwise: Joi.forbidden(),
   }),
+  preferences: Joi.object({
+    wheelchairAccess: Joi.boolean().valid(false).optional(),
+    extraLuggage: Joi.boolean().valid(false).optional(),
+    childSeat: Joi.boolean().optional(),
+    womenDriver: Joi.boolean().valid(false).optional(),
+    driverLanguage: Joi.string().trim().max(40).optional().allow(''),
+    note: Joi.string().trim().max(300).optional().allow(''),
+    paymentIntent: Joi.string().valid('ON_RIDE', 'ONLINE_AFTER_RIDE').optional(),
+  }).optional(),
 });
 
 const rideCancelSchema = Joi.object({

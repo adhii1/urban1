@@ -1,6 +1,7 @@
 const Driver = require('../models/Driver');
 const Trip = require('../models/Trip');
 const Customer = require('../models/Customer');
+const { nextRider, assertNextRider, finishTrip } = require('../services/tripExecutionService');
 const formatResponse = require('../utils/responseFormatter');
 const asyncWrapper = require('../middleware/asyncWrapper');
 const { toTripView } = require('../utils/tripView');
@@ -181,8 +182,8 @@ const getTrips = asyncWrapper(async (req, res) => {
       canonicalStatus: r.status,
       lifecycle: r.passengerLifecycle || legacyStatus,
       shuttleSessionId: r.shuttleSessionId || null,
-      // The driver is the party that types this code in, so it stays visible here.
-      otp: r.otp ? { code: r.otp.code, verified: Boolean(r.otp.verified) } : undefined,
+      // The rider shares the code at pickup; it must not be disclosed to the driver.
+      otp: r.otp ? { verified: Boolean(r.otp.verified) } : undefined,
     };
 
     return {
@@ -268,7 +269,7 @@ const getEarnings = asyncWrapper(async (req, res) => {
   });
 
   completedRides.forEach(ride => {
-    const fare = ride.fare?.final || ride.fare?.estimated || 0;
+    const fare = ride.fare?.final ?? ride.fare?.estimated ?? 0;
     totalEarnings += fare;
     if (ride.fare?.details?.distanceKm) totalDistance += ride.fare.details.distanceKm;
     if (ride.pickupAt && ride.completedAt) {
@@ -382,7 +383,7 @@ const startTrip = asyncWrapper(async (req, res) => {
     throw new NotFoundError('Trip');
   }
 
-  if (trip.status !== 'SCHEDULED') {
+  if (!['SCHEDULED', 'ACCEPTED'].includes(trip.status)) {
     throw new ValidationError('Trip can only be started from SCHEDULED status.');
   }
 
@@ -391,7 +392,7 @@ const startTrip = asyncWrapper(async (req, res) => {
   await trip.save();
   await emitTripLifecycle(trip, 'STARTED');
 
-  return res.status(200).json(formatResponse('Trip started.', trip));
+  return res.status(200).json(formatResponse('Trip started.', toTripView(trip.toObject(), { viewer: 'driver' })));
 });
 
 const completeTrip = asyncWrapper(async (req, res) => {
@@ -409,27 +410,11 @@ const completeTrip = asyncWrapper(async (req, res) => {
     throw new NotFoundError('Trip');
   }
 
-  if (trip.status !== 'IN_PROGRESS') {
-    throw new ValidationError('Trip can only be completed from IN_PROGRESS status.');
-  }
-
-  const boardedNotDropped = (trip.passengers || []).filter((p) => ['RIDE_STARTED', 'DROPPING_OFF'].includes(p.status));
-  if (boardedNotDropped.length > 0) {
-    throw new ValidationError('All boarded passengers must be dropped off before completing the trip.');
-  }
-
-  for (const p of trip.passengers || []) {
-    if (!['COMPLETED', 'NO_SHOW'].includes(p.status)) {
-      p.status = 'NO_SHOW';
-    }
-  }
-
-  trip.status = 'COMPLETED';
-  trip.completedAt = new Date();
+  finishTrip(trip);
   await trip.save();
   await emitTripLifecycle(trip, 'COMPLETED');
 
-  return res.status(200).json(formatResponse('Trip completed.', trip));
+  return res.status(200).json(formatResponse('Trip completed.', toTripView(trip.toObject(), { viewer: 'driver' })));
 });
 
 /**
@@ -488,30 +473,15 @@ const updateTripStatus = asyncWrapper(async (req, res) => {
       event = 'STARTED';
     }
   } else if (transition.tripTo === 'COMPLETED') {
-    if (trip.status !== 'IN_PROGRESS') {
-      throw new ValidationError('Trip can only be completed from IN_PROGRESS status.');
-    }
-    const boardedNotDropped = (trip.passengers || []).filter((p) => ['RIDE_STARTED', 'DROPPING_OFF'].includes(p.status));
-    if (boardedNotDropped.length > 0) {
-      throw new ValidationError('All boarded passengers must be dropped off before completing the trip.');
-    }
-    for (const p of trip.passengers || []) {
-      if (!['COMPLETED', 'NO_SHOW'].includes(p.status)) p.status = 'NO_SHOW';
-    }
-    trip.status = 'COMPLETED';
-    trip.completedAt = new Date();
+    finishTrip(trip);
     event = 'COMPLETED';
   } else {
-    // Approach notifications: advance only the riders still waiting. Passengers
-    // already boarded or dropped are untouched.
-    let advanced = 0;
-    for (const p of trip.passengers || []) {
-      if (transition.passengerFrom.includes(p.status)) {
-        p.status = transition.passengerTo;
-        advanced += 1;
-      }
+    if (!['SCHEDULED', 'ACCEPTED', 'IN_PROGRESS'].includes(trip.status)) {
+      throw new ValidationError('This trip is no longer active.');
     }
-    if (advanced === 0) event = `${status}_NOOP`;
+    const entry = nextRider(trip);
+    if (entry && transition.passengerFrom.includes(entry.status)) entry.status = transition.passengerTo;
+    else event = `${status}_NOOP`;
   }
 
   await trip.save();
@@ -529,10 +499,11 @@ const updateTripStatus = asyncWrapper(async (req, res) => {
 // Canonical per-passenger transitions on trip.passengers[]. OTP verification
 // (PDF section 15) is enforced on verify-otp, and optionally on board.
 const PASSENGER_TRANSITIONS = {
-  'verify-otp': { from: ['ASSIGNED', 'DRIVER_EN_ROUTE', 'DRIVER_ARRIVED'], to: 'OTP_VERIFIED', requiresOtp: true },
-  board: { from: ['ASSIGNED', 'DRIVER_EN_ROUTE', 'DRIVER_ARRIVED', 'OTP_VERIFIED'], to: 'RIDE_STARTED', timestamp: 'boardedAt' },
+  arrive: { from: ['ASSIGNED', 'DRIVER_EN_ROUTE'], to: 'DRIVER_ARRIVED' },
+  'verify-otp': { from: ['DRIVER_ARRIVED'], to: 'OTP_VERIFIED', requiresOtp: true },
+  board: { from: ['OTP_VERIFIED'], to: 'RIDE_STARTED', timestamp: 'boardedAt' },
   drop: { from: ['RIDE_STARTED', 'DROPPING_OFF'], to: 'COMPLETED', timestamp: 'droppedAt' },
-  'no-show': { from: ['ASSIGNED', 'DRIVER_EN_ROUTE', 'DRIVER_ARRIVED', 'OTP_VERIFIED'], to: 'NO_SHOW' },
+  'no-show': { from: ['DRIVER_ARRIVED', 'OTP_VERIFIED'], to: 'NO_SHOW' },
 };
 
 const updateManifestStatus = asyncWrapper(async (req, res) => {
@@ -570,7 +541,9 @@ const updateManifestStatus = asyncWrapper(async (req, res) => {
     throw new ValidationError(`Passenger cannot be marked ${transition.to} from ${entry.status}.`);
   }
 
-  // OTP is required for verify-otp, and honored on board when supplied.
+  assertNextRider(trip, entry);
+
+  // Verify this customer's code only after reaching their pickup.
   if (transition.requiresOtp || (req.params.action === 'board' && req.body?.otp != null)) {
     const provided = String(req.body?.otp || '').trim();
     if (!provided || provided !== entry.otp?.code) {

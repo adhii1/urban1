@@ -1,17 +1,19 @@
 'use client';
 
 import { useState } from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Building2, Bus, Check, ChevronRight, CircleUserRound, Clock3, Headphones, House, MapPin, ShieldCheck, Ticket, X } from 'lucide-react';
+import { Building2, Bus, CarFront, Check, ChevronRight, CircleUserRound, Clock3, Headphones, House, MapPin, ShieldCheck, Ticket, X } from 'lucide-react';
 import { useCustomerStore } from '@/stores/customerStore';
 import { useCorporateStore } from '@/stores/corporateStore';
 import { useToast } from '@/stores/toastStore';
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
+import { API_BASE_URL } from '@/lib/apiBase';
+import CustomerBrand from '@/components/customer/CustomerBrand';
 const stopFeatures = ['Fixed pickup & drop points', 'Lower fares', 'High occupancy shared rides', 'Ideal for daily office commute'];
-const homeFeatures = ['Doorstep pickup & drop', 'More comfort & convenience', 'Premium experience', 'Ideal for hassle-free commute'];
+const homeFeatures = ['Home-to-office travel', 'DailyGo, Hybrid & Flexy options', 'Corporate commute trips', 'Safety & SOS controls'];
+const cabFeatures = ['On-demand ride booking', 'Fare estimate before requesting', 'Emergency ride entry', '24/7 support'];
 const highlights = [
-  { title: 'Women Safety First', description: 'Women Only Rides & SOS Support', icon: ShieldCheck },
+  { title: 'Safety & SOS', description: 'Help is available during your ride', icon: ShieldCheck },
   { title: 'Live Tracking', description: 'Track your ride in real-time', icon: MapPin },
   { title: 'Fixed Timings', description: 'On-time pickups and drops', icon: Clock3 },
   { title: 'Affordable Passes', description: 'Monthly passes with best pricing', icon: Ticket },
@@ -33,8 +35,7 @@ export default function CustomerHomePage() {
   const { showToast } = useToast();
 
   const [modalOpen, setModalOpen] = useState(false);
-  // Corporate tab is shown first — it's the primary entry point for new companies
-  const [portalTab, setPortalTab] = useState<PortalTab>('corporate');
+  const [portalTab, setPortalTab] = useState<PortalTab>('customer');
 
   // ── Customer auth state ──────────────────────────────────────────
   const [loginMode, setLoginMode] = useState<LoginMode>('otp');
@@ -43,6 +44,13 @@ export default function CustomerHomePage() {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
+  const [devOtp, setDevOtp] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [recoveryStep, setRecoveryStep] = useState<'phone' | 'code' | null>(null);
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [recoveryPassword, setRecoveryPassword] = useState('');
+  const [recoveryConfirm, setRecoveryConfirm] = useState('');
+  const [recoveryError, setRecoveryError] = useState('');
   const [loading, setLoading] = useState(false);
 
   // ── Corporate auth / register state ─────────────────────────────
@@ -72,10 +80,16 @@ export default function CustomerHomePage() {
     setModalOpen(true);
   };
 
+  const openService = (destination: string) => {
+    if (isLoggedIn) { router.push(destination); return; }
+    setPortalTab('customer');
+    setModalOpen(true);
+  };
+
   const closeAuth = () => {
     setModalOpen(false);
-    setPortalTab('corporate');
-    setLoginMode('otp'); setStep('phone'); setName(''); setPhone(''); setPassword(''); setOtp(['', '', '', '', '', '']);
+    setPortalTab('customer');
+    setLoginMode('otp'); setStep('phone'); setName(''); setPhone(''); setPassword(''); setOtp(['', '', '', '', '', '']); setDevOtp(''); setPasswordError(''); setRecoveryStep(null); setRecoveryCode(''); setRecoveryPassword(''); setRecoveryConfirm(''); setRecoveryError('');
     setCorpStep('login'); setCorpPhone(''); setCorpPassword(''); setCorpLoginStatus('idle'); setCorpError('');
     setRegCompanyName(''); setRegPhone(''); setRegPassword(''); setRegConfirmPassword('');
     setRegContactName(''); setRegContactDesignation(''); setRegBillingEmail(''); setRegGst(''); setRegAddress('');
@@ -86,7 +100,7 @@ export default function CustomerHomePage() {
     setPortalTab(tab);
     // Reset per-tab state on switch
     if (tab === 'customer') {
-      setLoginMode('otp'); setStep('phone'); setName(''); setPhone(''); setPassword('');
+      setLoginMode('otp'); setStep('phone'); setPassword(''); setPasswordError(''); setRecoveryStep(null); setRecoveryError('');
     } else {
       setCorpStep('login'); setCorpPhone(''); setCorpPassword(''); setCorpLoginStatus('idle'); setCorpError('');
     }
@@ -103,11 +117,13 @@ export default function CustomerHomePage() {
   const sendOtp = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!/^\d{10}$/.test(phone)) { showToast('Please enter a valid 10-digit number.', 'error'); return; }
+    setDevOtp('');
     setLoading(true);
     try {
       const response = await fetch(`${API_BASE_URL}/auth/send-otp`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, purpose: 'LOGIN' }) });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.message || 'Failed to send OTP.');
+      setDevOtp(result.data?.devOtp || '');
       setStep('otp'); showToast('OTP sent successfully.', 'success');
     } catch (reason) { showToast(reason instanceof Error ? reason.message : 'Server connection error.', 'error'); }
     finally { setLoading(false); }
@@ -129,14 +145,47 @@ export default function CustomerHomePage() {
 
   const passwordLogin = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!/^\d{10}$/.test(phone) || !password) { showToast('Enter your mobile number and password.', 'error'); return; }
+    setPasswordError('');
+    if (!/^[6-9]\d{9}$/.test(phone) || !password) { setPasswordError('Enter a valid mobile number and password.'); return; }
     setLoading(true);
     try {
       const response = await fetch(`${API_BASE_URL}/auth/login`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, password }) });
       const result = await response.json();
       if (!response.ok || !result.success || !result.data) throw new Error(result.message || 'Invalid credentials.');
       authenticate(result.data);
-    } catch (reason) { showToast(reason instanceof Error ? reason.message : 'Sign-in failed.', 'error'); }
+    } catch (reason) { setPasswordError(reason instanceof Error ? reason.message : 'Sign-in failed.'); }
+    finally { setLoading(false); }
+  };
+
+  const sendRecoveryCode = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setRecoveryError('');
+    if (!/^[6-9]\d{9}$/.test(phone)) { setRecoveryError('Enter a valid 10-digit mobile number.'); return; }
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/forgot-password`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Could not send a reset code.');
+      setDevOtp(result.data?.devOtp || '');
+      setRecoveryStep('code');
+    } catch (reason) { setRecoveryError(reason instanceof Error ? reason.message : 'Could not send a reset code.'); }
+    finally { setLoading(false); }
+  };
+
+  const resetPassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setRecoveryError('');
+    if (!/^\d{6}$/.test(recoveryCode)) { setRecoveryError('Enter the 6-digit code.'); return; }
+    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(recoveryPassword)) { setRecoveryError('Use at least 8 characters with uppercase, lowercase, and a number.'); return; }
+    if (recoveryPassword !== recoveryConfirm) { setRecoveryError('Passwords do not match.'); return; }
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/reset-password`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, otp: recoveryCode, newPassword: recoveryPassword }) });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Could not reset your password.');
+      setPassword(''); setRecoveryCode(''); setRecoveryPassword(''); setRecoveryConfirm(''); setDevOtp(''); setRecoveryStep(null);
+      showToast('Password updated. Sign in with your new password.', 'success');
+    } catch (reason) { setRecoveryError(reason instanceof Error ? reason.message : 'Could not reset your password.'); }
     finally { setLoading(false); }
   };
 
@@ -229,51 +278,89 @@ export default function CustomerHomePage() {
   };
 
   return <div>
-    <header className="navbar"><div className="container nav-container"><div className="nav-brand"><button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="logo-link"><span>URBAN </span><span className="logo-q">Communto</span></button><p className="tagline">Smart Commute. Better Everyday.</p></div><div className="nav-actions"><button className="btn-login" onClick={openAuth}><CircleUserRound size={20} />{isLoggedIn ? 'Go to Dashboard' : 'Login / Sign Up'}</button><button className="btn-menu" aria-label="Open menu"><span aria-hidden>☰</span></button></div></div></header>
+    <header className="navbar"><div className="container nav-container"><div className="nav-brand"><CustomerBrand href="/customer" /></div><div className="nav-actions"><button className="btn-login" onClick={openAuth}><CircleUserRound size={20} />{isLoggedIn ? 'Go to Dashboard' : 'Login / Sign Up'}</button><button className="btn-menu" aria-label="Open menu"><span aria-hidden>☰</span></button></div></div></header>
     <main>
-      <section className="hero"><div className="container hero-container"><div className="hero-content fade-in visible"><h1 className="hero-title">Smart Daily Commute <br />for <span className="text-green">Bangalore</span></h1><p className="hero-description">Affordable, reliable and safe office<br />commute with fixed routes, timings<br />and monthly passes.</p><button className="btn-primary cta-btn" onClick={openAuth}><Ticket size={24} />Book Your Commute Pass</button><div className="trust-indicators"><span className="trust-item"><Check size={20} fill="#1DB954" color="#fff" />Safe Rides</span><span className="dot">•</span><span className="trust-item">Verified Drivers</span><span className="dot">•</span><span className="trust-item">Fixed Pricing</span></div></div><div className="hero-illustration fade-in visible"><div className="image-placeholder hero-img-wrapper" style={{ minHeight: 315, background: '#E2E8F0' }}><img src="https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=1200&q=85" alt="People waiting at a bus stop for their commute" className="hero-img" /></div></div></div></section>
-      <section className="commute-options"><div className="container"><div className="section-header fade-in visible"><h2 className="section-title">Choose Your Commute Option</h2><p className="section-subtitle">Select the commute type that suits you best</p></div><div className="cards-container"><article className="commute-card card-green fade-in visible"><div className="card-header"><span className="icon-wrapper green-icon-wrapper"><Bus size={25} /></span><div className="card-titles"><h3>Stop-to-Stop Pass</h3><span>Bus Stop to Bus Stop</span></div></div><div className="card-illustration-box"><img src="https://images.unsplash.com/photo-1503917988258-f87a78e3c995?auto=format&fit=crop&w=900&q=85" alt="Shared commute bus route" className="card-img" /></div><ul className="feature-list">{stopFeatures.map((feature) => <li key={feature}><Check size={20} />{feature}</li>)}</ul><button className="btn-card btn-green" onClick={openAuth}>Choose Stop-to-Stop <ChevronRight size={20} /></button></article><article className="commute-card card-blue fade-in visible"><div className="card-header"><span className="icon-wrapper blue-icon-wrapper"><House size={25} /></span><div className="card-titles"><h3>Home-to-Office Pass</h3><span>Doorstep to Office</span></div></div><div className="card-illustration-box"><img src="https://images.unsplash.com/photo-1497366811353-6870744d04b2?auto=format&fit=crop&w=900&q=85" alt="Home to office commute" className="card-img" /></div><ul className="feature-list">{homeFeatures.map((feature) => <li key={feature}><Check size={20} />{feature}</li>)}</ul><button className="btn-card btn-blue" onClick={openAuth}>Choose Home-to-Office <ChevronRight size={20} /></button></article></div></div></section>
+      <section className="hero"><div className="container hero-container"><div className="hero-content fade-in visible"><h1 className="hero-title">Your Commute <br /><span className="text-green">Made Simple</span></h1><p className="hero-description">Shuttle · Commuto · Cab Service<br />Safe rides, clearer choices and a better<br />way to get around your city.</p><button className="btn-primary cta-btn" onClick={() => document.getElementById('services')?.scrollIntoView({ behavior: 'smooth' })}><Ticket size={24} />Explore Services</button><div className="trust-indicators"><span className="trust-item"><Check size={20} fill="#1DB954" color="#fff" />Safe Rides</span><span className="dot">•</span><span className="trust-item">Verified Drivers</span><span className="dot">•</span><span className="trust-item">Clear Pricing</span></div></div><div className="hero-illustration fade-in visible"><div className="image-placeholder hero-img-wrapper" style={{ minHeight: 315, background: '#E2E8F0' }}><Image src="/mobility-hero.jpg" alt="Passenger boarding a city cab" width={1536} height={1024} className="hero-img" priority /></div></div></div></section>
+      <section id="services" className="commute-options"><div className="container"><div className="section-header fade-in visible"><h2 className="section-title">Three ways to move</h2><p className="section-subtitle">Choose a service, then explore its booking and safety options in your dashboard.</p></div><div className="cards-container urban-three-services">
+        <article className="commute-card card-green fade-in visible"><div className="card-header"><span className="icon-wrapper green-icon-wrapper"><Bus size={25} /></span><div className="card-titles"><h3>Shuttle</h3><span>Fixed routes & shared rides</span></div></div><div className="card-illustration-box"><Image src="/mobility-shuttle.jpg" alt="Commuters boarding a city shuttle" width={1536} height={1024} className="card-img" /></div><ul className="feature-list">{stopFeatures.map((feature) => <li key={feature}><Check size={18} />{feature}</li>)}</ul><button className="btn-card btn-green" onClick={() => openService('/customer/shuttle')}>Explore Shuttle <ChevronRight size={20} /></button></article>
+        <article className="commute-card card-blue fade-in visible"><div className="card-header"><span className="icon-wrapper blue-icon-wrapper"><House size={25} /></span><div className="card-titles"><h3>Commuto</h3><span>Home to office to home</span></div></div><div className="card-illustration-box"><Image src="/mobility-commuto.jpg" alt="Commuters approaching an office ride" width={1536} height={1024} className="card-img" /></div><ul className="feature-list">{homeFeatures.map((feature) => <li key={feature}><Check size={18} />{feature}</li>)}</ul><button className="btn-card btn-blue" onClick={() => openService('/customer/subscribe')}>Explore Commuto <ChevronRight size={20} /></button></article>
+        <article className="commute-card card-amber fade-in visible"><div className="card-header"><span className="icon-wrapper amber-icon-wrapper"><CarFront size={25} /></span><div className="card-titles"><h3>Cab Service</h3><span>On-demand rides</span></div></div><div className="card-illustration-box"><Image src="/mobility-hero.jpg" alt="Passenger boarding a city cab" width={1536} height={1024} className="card-img" /></div><ul className="feature-list">{cabFeatures.map((feature) => <li key={feature}><Check size={18} />{feature}</li>)}</ul><button className="btn-card btn-amber" onClick={() => openService('/customer/book-ride')}>Explore Cab Service <ChevronRight size={20} /></button></article>
+      </div><p className="urban-pricing-note">Live availability and payable fares are shown in each booking flow before confirmation.</p></div></section>
       <section className="features-section fade-in visible"><div className="container features-container">{highlights.map((highlight) => { const Icon = highlight.icon; return <article className="feature-box" key={highlight.title}><span className="feature-icon"><Icon size={32} /></span><h4>{highlight.title}</h4><p>{highlight.description}</p></article>; })}</div></section>
     </main>
 
     {/* ── Auth Modal ──────────────────────────────────────────────── */}
-    <div className={`modal-overlay ${modalOpen ? 'show' : ''}`} onClick={(event) => { if (event.target === event.currentTarget) closeAuth(); }}>
-      <div className="modal-container">
+    <div className={`modal-overlay ${modalOpen ? 'show' : ''}`} aria-hidden={!modalOpen} onClick={(event) => { if (event.target === event.currentTarget) closeAuth(); }}>
+      <div className="modal-container" role="dialog" aria-modal={modalOpen} aria-labelledby="customer-auth-title">
         <button className="modal-close" onClick={closeAuth} aria-label="Close modal"><X size={24} /></button>
         <div className="modal-header">
-          <span className="modal-logo">TORQQ</span>
-          <h2 className="modal-title">Welcome to TORQQ</h2>
-          <p className="modal-subtitle">Smart Daily Commute</p>
+          <CustomerBrand href="/customer" compact />
+          <h2 className="modal-title" id="customer-auth-title">{portalTab === 'customer' ? 'Sign in to ride' : 'Corporate account'}</h2>
+          <p className="modal-subtitle">{portalTab === 'customer' ? 'Enter your mobile number to continue.' : 'Sign in or register your company.'}</p>
         </div>
 
-        {/* ── Portal tab switcher: Corporate first, then Individual ── */}
-        <div style={{ display: 'flex', background: '#F1F5F9', borderRadius: 10, padding: 4, margin: '0 0 16px' }}>
-          <button
-            type="button"
-            onClick={() => switchTab('corporate')}
-            style={{ flex: 1, padding: '8px 0', borderRadius: 8, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, transition: 'all 0.15s', background: portalTab === 'corporate' ? '#fff' : 'transparent', color: portalTab === 'corporate' ? '#0F172A' : '#64748B', boxShadow: portalTab === 'corporate' ? '0 1px 4px rgba(0,0,0,0.12)' : 'none' }}
-          >
-            <Building2 size={13} style={{ marginRight: 5, verticalAlign: 'middle' }} />Corporate
-          </button>
+        <div className="account-type-choice" role="tablist" aria-label="Account type">
           <button
             type="button"
             onClick={() => switchTab('customer')}
-            style={{ flex: 1, padding: '8px 0', borderRadius: 8, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, transition: 'all 0.15s', background: portalTab === 'customer' ? '#fff' : 'transparent', color: portalTab === 'customer' ? '#0F172A' : '#64748B', boxShadow: portalTab === 'customer' ? '0 1px 4px rgba(0,0,0,0.12)' : 'none' }}
+            className={`account-type-button ${portalTab === 'customer' ? 'is-active' : ''}`}
+            role="tab"
+            aria-selected={portalTab === 'customer'}
           >
-            <CircleUserRound size={13} style={{ marginRight: 5, verticalAlign: 'middle' }} />Individual
+            <CircleUserRound size={17} /> Individual
+          </button>
+          <button
+            type="button"
+            onClick={() => switchTab('corporate')}
+            className={`account-type-button ${portalTab === 'corporate' ? 'is-active' : ''}`}
+            role="tab"
+            aria-selected={portalTab === 'corporate'}
+          >
+            <Building2 size={17} /> Corporate
           </button>
         </div>
 
         {/* ── Customer tab content ── */}
         {portalTab === 'customer' && (
           <>
-            <div className="login-method-choice">
-              <button type="button" className={`login-method-button ${loginMode === 'otp' ? 'is-active' : ''}`} onClick={() => { setLoginMode('otp'); setStep('phone'); }}>Continue with OTP</button>
-              <button type="button" className={`login-method-button ${loginMode === 'password' ? 'is-active' : ''}`} onClick={() => { setLoginMode('password'); setStep('phone'); }}>Sign in with password</button>
+            <div className="login-method-choice" role="tablist" aria-label="Sign-in method">
+              <button type="button" role="tab" aria-selected={loginMode === 'otp'} className={`login-method-button ${loginMode === 'otp' ? 'is-active' : ''}`} onClick={() => { setLoginMode('otp'); setStep('phone'); setRecoveryStep(null); setPasswordError(''); }}>One-time code</button>
+              <button type="button" role="tab" aria-selected={loginMode === 'password'} className={`login-method-button ${loginMode === 'password' ? 'is-active' : ''}`} onClick={() => { setLoginMode('password'); setStep('phone'); setRecoveryStep(null); setRecoveryError(''); }}>Password</button>
             </div>
-            {loginMode === 'otp' && step === 'phone' && <form className="modal-form" onSubmit={sendOtp}><div className="form-group"><label htmlFor="fullName">Full Name</label><input id="fullName" type="text" value={name} onChange={(event) => setName(event.target.value)} placeholder="Enter your full name" autoComplete="name" /></div><div className="form-group"><label htmlFor="mobileNumber">Mobile Number</label><div className="input-with-prefix"><span className="prefix">+91</span><input id="mobileNumber" type="tel" required value={phone} onChange={(event) => setPhone(event.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="Enter 10-digit number" autoComplete="tel" /></div></div><button className="btn-primary modal-btn-full" disabled={loading}>{loading ? 'Sending…' : 'Continue'}</button></form>}
-            {loginMode === 'otp' && step === 'otp' && <form className="modal-form" onSubmit={verifyOtp}><div className="otp-instruction"><p>Enter the 6-digit code sent to</p><strong>+91 {phone}</strong><button type="button" className="btn-text btn-change-number" onClick={() => setStep('phone')}>Change</button></div><div className="otp-inputs">{otp.map((digit, index) => <input key={index} className="otp-box" value={digit} onChange={(event) => updateOtp(index, event.target.value)} maxLength={1} inputMode="numeric" aria-label={`OTP digit ${index + 1}`} />)}</div><button className="btn-primary modal-btn-full" disabled={loading}>{loading ? 'Verifying…' : 'Verify & Proceed'}</button><div className="resend-container"><span className="resend-text">Didn&apos;t receive code?</span><button type="button" className="btn-text btn-resend" onClick={() => sendOtp({ preventDefault() {} } as React.FormEvent)}>Resend OTP</button></div><div className="login-method-switch"><span>Have a password?</span><button type="button" className="btn-text btn-switch-method" onClick={() => { setLoginMode('password'); setStep('phone'); }}>Sign in with password</button></div></form>}
-            {loginMode === 'password' && <form className="modal-form" onSubmit={passwordLogin}><div className="form-group"><label htmlFor="passwordMobile">Mobile Number</label><div className="input-with-prefix"><span className="prefix">+91</span><input id="passwordMobile" type="tel" required value={phone} onChange={(event) => setPhone(event.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="Enter 10-digit number" /></div></div><div className="form-group"><label htmlFor="password">Password</label><input id="password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" autoComplete="current-password" /></div><button className="btn-primary modal-btn-full" disabled={loading}>{loading ? 'Signing in…' : 'Sign in'}</button><div className="login-method-switch"><span>Prefer a one-time password?</span><button type="button" className="btn-text btn-switch-method" onClick={() => { setLoginMode('otp'); setStep('phone'); }}>Continue with OTP</button></div></form>}
+            {loginMode === 'otp' && step === 'phone' && <form className="modal-form" onSubmit={sendOtp}><div className="form-group"><label htmlFor="mobileNumber">Mobile number</label><div className="input-with-prefix"><span className="prefix">+91</span><input id="mobileNumber" type="tel" required value={phone} onChange={(event) => setPhone(event.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit mobile number" autoComplete="tel" inputMode="numeric" maxLength={10} /></div></div><div className="form-group auth-name-field"><label htmlFor="fullName">Name <span>(optional for new riders)</span></label><input id="fullName" type="text" value={name} onChange={(event) => setName(event.target.value)} placeholder="Your name" autoComplete="name" /></div><button className="btn-primary modal-btn-full" disabled={loading}>{loading ? 'Sending code…' : 'Send one-time code'}</button></form>}
+            {loginMode === 'otp' && step === 'otp' && <form className="modal-form" onSubmit={verifyOtp}>
+              <div className="otp-instruction"><p>Enter the 6-digit code sent to</p><strong>+91 {phone}</strong><button type="button" className="btn-text btn-change-number" onClick={() => { setStep('phone'); setDevOtp(''); }}>Change</button></div>
+              {devOtp && <p className="auth-dev-code">Local preview code: <strong>{devOtp}</strong></p>}
+              <div className="otp-inputs">{otp.map((digit, index) => <input key={index} className="otp-box" value={digit} onChange={(event) => updateOtp(index, event.target.value)} maxLength={1} inputMode="numeric" aria-label={`OTP digit ${index + 1}`} />)}</div>
+              <button className="btn-primary modal-btn-full" disabled={loading}>{loading ? 'Verifying…' : 'Verify & continue'}</button>
+              <div className="resend-container"><span className="resend-text">Didn&apos;t receive code?</span><button type="button" className="btn-text btn-resend" onClick={() => sendOtp({ preventDefault() {} } as React.FormEvent)}>Resend code</button></div>
+              <div className="login-method-switch"><span>Have a password?</span><button type="button" className="btn-text btn-switch-method" onClick={() => { setLoginMode('password'); setStep('phone'); setDevOtp(''); }}>Sign in with password</button></div>
+            </form>}
+            {loginMode === 'password' && recoveryStep === null && <form className="modal-form" onSubmit={passwordLogin}>
+              <div className="form-group"><label htmlFor="passwordMobile">Mobile number</label><div className="input-with-prefix"><span className="prefix">+91</span><input id="passwordMobile" type="tel" required value={phone} onChange={(event) => setPhone(event.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit mobile number" autoComplete="tel" inputMode="numeric" maxLength={10} /></div></div>
+              <div className="form-group"><label htmlFor="password">Password</label><input id="password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" autoComplete="current-password" /></div>
+              {passwordError && <p className="form-error" role="alert">{passwordError}</p>}
+              <button className="btn-primary modal-btn-full" disabled={loading}>{loading ? 'Signing in…' : 'Sign in with password'}</button>
+              <div className="auth-secondary-actions"><button type="button" className="btn-text btn-switch-method" onClick={() => { setRecoveryStep('phone'); setRecoveryError(''); }}>Forgot password?</button><button type="button" className="btn-text btn-switch-method" onClick={() => { setLoginMode('otp'); setStep('phone'); setPasswordError(''); }}>Use a one-time code</button></div>
+              <p className="auth-help">New rider? Use a one-time code first, then add a password in Profile.</p>
+            </form>}
+            {loginMode === 'password' && recoveryStep === 'phone' && <form className="modal-form" onSubmit={sendRecoveryCode}>
+              <div className="auth-recovery-heading"><h3>Reset your password</h3><p>We&apos;ll send a code to your registered mobile number.</p></div>
+              <div className="form-group"><label htmlFor="recoveryMobile">Mobile number</label><div className="input-with-prefix"><span className="prefix">+91</span><input id="recoveryMobile" type="tel" required value={phone} onChange={(event) => setPhone(event.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit mobile number" autoComplete="tel" inputMode="numeric" maxLength={10} /></div></div>
+              {recoveryError && <p className="form-error" role="alert">{recoveryError}</p>}
+              <button className="btn-primary modal-btn-full" disabled={loading}>{loading ? 'Sending code…' : 'Send reset code'}</button>
+              <button type="button" className="auth-back-link" onClick={() => { setRecoveryStep(null); setRecoveryError(''); }}>Back to sign in</button>
+            </form>}
+            {loginMode === 'password' && recoveryStep === 'code' && <form className="modal-form" onSubmit={resetPassword}>
+              <div className="auth-recovery-heading"><h3>Choose a new password</h3><p>Enter the code sent to +91 {phone}.</p></div>
+              {devOtp && <p className="auth-dev-code">Local preview code: <strong>{devOtp}</strong></p>}
+              <div className="form-group"><label htmlFor="recoveryCode">6-digit code</label><input id="recoveryCode" type="text" required value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Enter code" inputMode="numeric" maxLength={6} autoComplete="one-time-code" /></div>
+              <div className="form-group"><label htmlFor="recoveryPassword">New password</label><input id="recoveryPassword" type="password" required value={recoveryPassword} onChange={(event) => setRecoveryPassword(event.target.value)} placeholder="8+ characters, upper, lower, number" autoComplete="new-password" /></div>
+              <div className="form-group"><label htmlFor="recoveryConfirm">Confirm new password</label><input id="recoveryConfirm" type="password" required value={recoveryConfirm} onChange={(event) => setRecoveryConfirm(event.target.value)} placeholder="Repeat your password" autoComplete="new-password" /></div>
+              {recoveryError && <p className="form-error" role="alert">{recoveryError}</p>}
+              <button className="btn-primary modal-btn-full" disabled={loading}>{loading ? 'Updating…' : 'Reset password'}</button>
+              <button type="button" className="auth-back-link" onClick={() => { setRecoveryStep('phone'); setRecoveryError(''); setDevOtp(''); }}>Use another number</button>
+            </form>}
           </>
         )}
 
@@ -403,7 +490,7 @@ export default function CustomerHomePage() {
                     <input type="password" required value={regConfirmPassword} onChange={(e) => setRegConfirmPassword(e.target.value)} placeholder="Repeat password" style={inputStyle} />
                   </div>
                 </div>
-                <button type="submit" disabled={regLoading} className="btn-primary modal-btn-full" style={{ marginTop: 4, background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)' }}>
+                <button type="submit" disabled={regLoading} className="btn-primary modal-btn-full" style={{ marginTop: 4, background: '#0e8056' }}>
                   {regLoading ? 'Submitting…' : 'Submit for Approval'}
                 </button>
                 <p style={{ textAlign: 'center', fontSize: 12, color: '#64748B' }}>

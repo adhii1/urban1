@@ -5,6 +5,7 @@ import { useAuthGuard } from '../../lib/hooks/useAuthGuard';
 import { useAdminSocket } from '../../lib/hooks/useAdminSocket';
 import { useState, useEffect } from 'react';
 import { Bus, RefreshCw, X, MapPin, Users, Car, CheckCircle2 } from 'lucide-react';
+import Link from 'next/link';
 
 const SHUTTLE_STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
   ACTIVE: { bg: 'rgba(37,99,235,0.12)', fg: '#3B82F6' },
@@ -36,7 +37,7 @@ export default function ShuttlesPage() {
               Monitor and manage active shuttle trips
             </p>
           </div>
-          <button
+          <div style={{ display: 'flex', gap: 10 }}><Link href="/routes" className="btn btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 16px', fontSize: 11 }}>Manage bus routes</Link><button
             onClick={fetchActiveShuttles}
             style={{
               padding: '8px 16px', background: 'var(--bg-hover)',
@@ -46,14 +47,14 @@ export default function ShuttlesPage() {
             }}
           >
             <RefreshCw size={12} /> Refresh
-          </button>
+          </button></div>
         </div>
 
         {activeShuttles.length === 0 ? (
           <div className="glass-card" style={{ padding: '40px', textAlign: 'center' }}>
             <Bus size={32} color="var(--text-light)" style={{ marginBottom: '12px' }} />
             <p style={{ fontSize: '13px', color: 'var(--text-light)' }}>
-              No active shuttle sessions.
+              No active shuttle sessions. <Link href="/routes" style={{ color: '#10B981', fontWeight: 700 }}>Create a bus route</Link> to make it available for booking.
             </p>
           </div>
         ) : (

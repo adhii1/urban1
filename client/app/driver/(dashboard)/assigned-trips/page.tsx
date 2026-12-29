@@ -168,14 +168,12 @@ export default function AssignedTripsPage() {
                   </>
                 )}
 
-                {trip.assignmentStatus === 'ACCEPTED' && trip.navigationUrl && (
+                {trip.assignmentStatus === 'ACCEPTED' && (
                   <a
-                    href={trip.navigationUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    href="/driver/current-trip"
                     style={{ flex: 1, padding: '12px', background: '#0F172A', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 700, fontSize: '13px', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
                   >
-                    <Navigation size={14} /> Navigate Route
+                    <Navigation size={14} /> Open guided trip
                   </a>
                 )}
 

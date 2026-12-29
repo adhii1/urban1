@@ -8,6 +8,7 @@
     "start": "node server.js",
     "dev": "nodemon server.js",
     "dev:client": "npm --prefix client run dev",
+    "dev:local": "node scripts/startLocalPreview.js",
     "dev:admin": "npm --prefix admin run dev",
     "check:startup": "node scripts/checkStartup.js",
     "check:contract": "node scripts/contractCheck.js",
@@ -15,8 +16,8 @@
     "prepare": "node scripts/installGitHooks.js",
     "pretest": "npm run check:contract",
     "test": "npm run test:unit && npm run test:integration",
-    "test:unit": "node --test test/subscriptionService.unit.test.js test/subscriptionPolicy.test.js test/durableStopPersistence.test.js test/flexyRideRequestContract.test.js test/customerPasswordLoginMismatch.exploration.test.js test/customerPasswordLoginMismatch.preservation.test.js",
-    "test:integration": "node --test test/subscriptionService.integration.test.js test/subscriptionPurchase.integration.test.js test/tripGenerator.integration.test.js test/tripGenerator.property.test.js test/flexyLifecycle.test.js test/customerOtpAccountRoleCorrection.exploration.test.js test/customerOtpAccountRoleCorrection.preservation.test.js test/bundleExceptions.test.js",
+    "test:unit": "node --test test/subscriptionService.unit.test.js test/subscriptionPolicy.test.js test/durableStopPersistence.test.js test/flexyRideRequestContract.test.js test/customerPasswordLoginMismatch.exploration.test.js test/customerPasswordLoginMismatch.preservation.test.js test/fareRideClass.unit.test.js",
+    "test:integration": "node --test --test-concurrency=2 test/subscriptionService.integration.test.js test/subscriptionPurchase.integration.test.js test/tripGenerator.integration.test.js test/tripGenerator.property.test.js test/flexyLifecycle.test.js test/customerOtpAccountRoleCorrection.exploration.test.js test/customerOtpAccountRoleCorrection.preservation.test.js test/bundleExceptions.test.js test/passSubscriptions.integration.test.js test/driverPickup.integration.test.js test/cabSchedule.integration.test.js test/cabExecution.integration.test.js",
     "test:durable-stops": "node --test test/durableStopPersistence.test.js",
     "test:subscription-policy": "node --test test/subscriptionPolicy.test.js"
   },

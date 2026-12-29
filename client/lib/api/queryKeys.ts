@@ -19,7 +19,7 @@ export const queryKeys = {
     all: ['driver'] as const,
     profile: () => [...queryKeys.driver.all, 'profile'] as const,
     trips: (params?: { page?: number; limit?: number; scope?: string }) =>
-      [...queryKeys.driver.all, 'trips', params ?? {}] as const,
+      params ? [...queryKeys.driver.all, 'trips', params] as const : [...queryKeys.driver.all, 'trips'] as const,
     trip: (id: string) => [...queryKeys.driver.all, 'trips', id] as const,
     earnings: (period: string) => [...queryKeys.driver.all, 'earnings', period] as const,
     customers: (tripId: string) =>

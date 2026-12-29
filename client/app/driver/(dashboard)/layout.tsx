@@ -1,15 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Bell, Car, ChartNoAxesCombined, CircleUserRound, FileText, Headphones, LayoutDashboard, List, LogOut, MapPinned, Menu, QrCode, Route, Settings, UserRound, Users, Wallet } from 'lucide-react';
+import { Navigation, Bell, Car, ChartNoAxesCombined, CircleUserRound, FileText, Headphones, LayoutDashboard, List, LogOut, MapPinned, Menu, QrCode, Route, Settings, UserRound, Users, Wallet } from 'lucide-react';
 import { api, ApiError, endSession } from '@/lib/api/client';
 import { useDriverOperationSync } from '@/lib/hooks/useDriverOperationSync';
 import { useDriverStore } from '@/stores/driverStore';
 
 const navigation = [
   { href: '/driver/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/driver/current-trip', label: 'Current Trip', icon: Navigation },
   { href: '/driver/assigned-trips', label: 'Assigned Trips', icon: Route },
   { href: '/driver/scan', label: 'Scan to Board', icon: QrCode },
   { href: '/driver/ride-queue', label: 'Ride Queue', icon: List },
@@ -23,7 +24,10 @@ const navigation = [
   { href: '/driver/settings', label: 'Settings', icon: Settings },
 ];
 
+const subscribeToDriverHydration = (callback: () => void) => useDriverStore.persist.onFinishHydration(callback);
+
 export default function DriverDashboardLayout({ children }: { children: React.ReactNode }) {
+  const hydrated = useSyncExternalStore(subscribeToDriverHydration, () => useDriverStore.persist.hasHydrated(), () => false);
   const router = useRouter();
   const pathname = usePathname();
   const { isLoggedIn, driverName, driverPhone, logout, setUserInfo } = useDriverStore();
@@ -33,6 +37,7 @@ export default function DriverDashboardLayout({ children }: { children: React.Re
   useDriverOperationSync();
 
   useEffect(() => {
+    if (!hydrated) return;
     if (!isLoggedIn) {
       router.replace('/driver');
       return;
@@ -58,7 +63,7 @@ export default function DriverDashboardLayout({ children }: { children: React.Re
         } else setValidated(true);
       });
     return () => { cancelled = true; };
-  }, [isLoggedIn, logout, router, setUserInfo]);
+  }, [hydrated, isLoggedIn, logout, router, setUserInfo]);
 
   const handleLogout = async () => { await endSession(); logout(); router.replace('/driver'); };
   const changeDuty = async () => {

@@ -2,6 +2,7 @@
 // Server acknowledgements are authoritative; this client never advances lifecycle optimistically.
 (function () {
     const lifecycleActionLabels = {
+        MARK_REACHED: 'Reached customer',
         VERIFY_PICKUP_OTP: 'Verify boarding code',
         COMPLETE_DROP: 'Complete drop',
         BOARD_SCHEDULED_PASSENGER: 'Confirm boarded',
@@ -38,7 +39,7 @@
         const tripId = idOf(raw.tripId || context.tripId);
         const lifecycle = raw.lifecycle || raw.passengerLifecycle || raw.status || 'PENDING';
         const permittedAction = raw.permittedAction || (
-            shuttleSessionId && lifecycle === 'PENDING' ? 'VERIFY_PICKUP_OTP' :
+            shuttleSessionId && lifecycle === 'PENDING' ? (raw.arrivedAt ? 'VERIFY_PICKUP_OTP' : 'MARK_REACHED') :
             shuttleSessionId && lifecycle === 'BOARDED' ? 'COMPLETE_DROP' : 'NONE'
         );
 
@@ -78,6 +79,13 @@
             window.STATE?.subscribe('currentTrip', (trip) => {
                 if (trip) this.hydrateCurrentTrip(trip);
             });
+            window.SOCKET?.on('ride:arrive:ack', (ack) => {
+                for (const passenger of this.passengers.values()) {
+                    if (passenger.rideRequestId === ack.rideRequestId) passenger.permittedAction = 'VERIFY_PICKUP_OTP';
+                }
+                this.render();
+            });
+            window.SOCKET?.on('ride:arrive:error', (error) => this.showLifecycleError(error));
             window.SOCKET?.on('driver:assignment', (ack) => this.applyAcknowledgement(ack));
             window.SOCKET?.on('driver:shuttle:accept:ack', (ack) => this.applyAcknowledgement(ack));
             window.SOCKET?.on('ride:accept:ack', (ack) => this.applyAcknowledgement(ack));
@@ -174,7 +182,7 @@
          *  null        — not actionable right now.
          */
         channelFor(passenger) {
-            if (!['VERIFY_PICKUP_OTP', 'COMPLETE_DROP', 'BOARD_SCHEDULED_PASSENGER'].includes(passenger.permittedAction)) {
+            if (!['MARK_REACHED', 'VERIFY_PICKUP_OTP', 'COMPLETE_DROP', 'BOARD_SCHEDULED_PASSENGER'].includes(passenger.permittedAction)) {
                 return null;
             }
             if (passenger.shuttleSessionId && passenger.rideRequestId) return 'shuttle';
@@ -251,7 +259,9 @@
 
             if (channel === 'shuttle') {
                 if (!window.SOCKET) return;
-                if (passenger.permittedAction === 'VERIFY_PICKUP_OTP') {
+                if (passenger.permittedAction === 'MARK_REACHED') {
+                    window.SOCKET.emit('ride:arrive', { rideRequestId: passenger.rideRequestId });
+                } else if (passenger.permittedAction === 'VERIFY_PICKUP_OTP') {
                     const otp = this.promptForOtp(passenger);
                     if (!otp) return;
                     window.SOCKET.emit('driver:shuttle:pickup-verify', {
@@ -278,6 +288,7 @@
             if (!window.TRIP_API?.updatePassengerStatus) return;
 
             const actionToEndpoint = {
+                MARK_REACHED: 'arrive',
                 VERIFY_PICKUP_OTP: 'verify-otp',
                 BOARD_SCHEDULED_PASSENGER: 'board',
                 COMPLETE_DROP: 'drop'

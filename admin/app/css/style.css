@@ -7,6 +7,9 @@
     --color-primary-rgb: 16, 185, 129;
     --color-secondary: #0F172A;
     --color-accent: #34D399;
+    /* Aliases used by some page components */
+    --accent-primary: #10B981;
+    --accent: #10B981;
     
     --bg-app: #F8FAFC;
     --bg-card: rgba(255, 255, 255, 0.65);

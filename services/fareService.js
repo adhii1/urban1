@@ -14,6 +14,25 @@ const FARE_CONFIG = {
   nightChargeMultiplier: 1.25, // 25% extra between 10 PM - 5 AM
 };
 
+// Rider-selectable vehicle classes. The multiplier is applied to the metered
+// subtotal (base + distance + time, including night and surge) so the fare the
+// rider sees before booking is the fare the class actually costs.
+const RIDE_CLASSES = {
+  GO: { name: 'Uber Go', multiplier: 1, description: 'Affordable everyday rides' },
+  PREMIER: { name: 'Premier', multiplier: 1.35, description: 'Newer cars, top-rated drivers' },
+  XL: { name: 'XL', multiplier: 1.6, description: 'Extra seats for groups' },
+};
+
+function normalizeRideClass(value) {
+  const key = String(value || 'GO').toUpperCase();
+  return RIDE_CLASSES[key] ? key : 'GO';
+}
+
+function rideClassInfo(value) {
+  const key = normalizeRideClass(value);
+  return { key, ...RIDE_CLASSES[key] };
+}
+
 // ============================================
 // DEMAND-BASED SURGE ZONES
 // ============================================
@@ -79,11 +98,11 @@ async function calculateSurgeMultiplier(pickupCoordinates, RideRequestModel) {
  * Estimate fare for a ride from pickup to drop.
  * Returns detailed fare breakdown.
  */
-async function estimateFare(pickupCoords, dropCoords, stops = [], timestamp = new Date(), RideRequestModel = null) {
-  // Calculate total distance
-  let totalDistanceKm = haversineKm(pickupCoords, dropCoords);
+async function estimateFare(pickupCoords, dropCoords, stops = [], timestamp = new Date(), RideRequestModel = null, rideClass = 'GO') {
+  const rideClassDetails = rideClassInfo(rideClass);
+  let totalDistanceKm = 0;
 
-  // Add distance for intermediate stops
+  // Sum each leg in travel order, including the final stop to destination.
   let prevCoords = pickupCoords;
   for (const stop of stops) {
     if (stop.coordinates) {
@@ -91,6 +110,7 @@ async function estimateFare(pickupCoords, dropCoords, stops = [], timestamp = ne
       prevCoords = stop.coordinates;
     }
   }
+  totalDistanceKm += haversineKm(prevCoords, dropCoords);
 
   // Calculate duration
   const hour = new Date(timestamp).getHours();
@@ -120,6 +140,10 @@ async function estimateFare(pickupCoords, dropCoords, stops = [], timestamp = ne
   const surgeCharge = subtotal * (surgeMultiplier - 1);
   subtotal += surgeCharge;
 
+  // Vehicle class (Go / Premier / XL)
+  const classCharge = subtotal * (rideClassDetails.multiplier - 1);
+  subtotal += classCharge;
+
   // Apply minimum fare
   const estimatedFare = Math.max(FARE_CONFIG.minimumFare, Math.round(subtotal));
 
@@ -131,6 +155,7 @@ async function estimateFare(pickupCoords, dropCoords, stops = [], timestamp = ne
       timeCharge: Math.round(timeCharge),
       nightCharge: Math.round(nightCharge),
       surgeCharge: Math.round(surgeCharge),
+      classCharge: Math.round(classCharge),
     },
     details: {
       distanceKm: Math.round(totalDistanceKm * 100) / 100,
@@ -138,6 +163,9 @@ async function estimateFare(pickupCoords, dropCoords, stops = [], timestamp = ne
       surgeMultiplier,
       surgeLabel,
       isNightTime: isNightTime(timestamp),
+      rideClass: rideClassDetails.key,
+      rideClassName: rideClassDetails.name,
+      rideClassMultiplier: rideClassDetails.multiplier,
     },
   };
 }
@@ -148,6 +176,7 @@ async function estimateFare(pickupCoords, dropCoords, stops = [], timestamp = ne
  */
 function calculateFinalFare(actualDistanceKm, actualDurationMinutes, fareEstimate, timestamp = new Date()) {
   let finalFare = fareEstimate?.estimated || FARE_CONFIG.minimumFare;
+  const rideClassMultiplier = fareEstimate?.details?.rideClassMultiplier || 1;
 
   // Adjust if actual distance differs by more than 20%
   const estimatedDistance = fareEstimate?.details?.distanceKm || actualDistanceKm;
@@ -155,16 +184,16 @@ function calculateFinalFare(actualDistanceKm, actualDurationMinutes, fareEstimat
 
   if (distanceRatio > 1.2) {
     // Actual distance is significantly more — adjust proportionally
-    const extraDistanceCharge = (actualDistanceKm - estimatedDistance) * FARE_CONFIG.perKmRate;
+    const extraDistanceCharge = (actualDistanceKm - estimatedDistance) * FARE_CONFIG.perKmRate * rideClassMultiplier;
     finalFare += Math.round(extraDistanceCharge);
   } else if (distanceRatio < 0.8) {
     // Actual distance is significantly less — reduce fare
-    const reducedDistanceCharge = (estimatedDistance - actualDistanceKm) * FARE_CONFIG.perKmRate;
+    const reducedDistanceCharge = (estimatedDistance - actualDistanceKm) * FARE_CONFIG.perKmRate * rideClassMultiplier;
     finalFare -= Math.round(reducedDistanceCharge);
   }
 
   // Apply minimum fare
-  finalFare = Math.max(FARE_CONFIG.minimumFare, finalFare);
+  finalFare = Math.max(Math.round(FARE_CONFIG.minimumFare * rideClassMultiplier), finalFare);
 
   // Validate final fare doesn't deviate more than 30% from estimate
   const estimatedFare = fareEstimate?.estimated || 0;
@@ -207,6 +236,9 @@ function calculateCancellationFee(requestedAt, cancelledAt, fareEstimate) {
 module.exports = {
   FARE_CONFIG,
   SURGE_TIERS,
+  RIDE_CLASSES,
+  normalizeRideClass,
+  rideClassInfo,
   estimateFare,
   calculateFinalFare,
   calculateCancellationFee,

@@ -1,9 +1,12 @@
 import Link from 'next/link';
 import { ArrowLeft, KeyRound } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 
 export default function Page() {
-  return <main className="flex min-h-screen items-center justify-center bg-slate-950 p-5"><Card className="w-full max-w-md border-white/10 bg-slate-900 text-white"><CardHeader><Link href="/driver/login" className="mb-2 inline-flex items-center gap-1 text-xs font-bold text-emerald-400"><ArrowLeft className="size-3.5" /> Back to sign in</Link><CardTitle className="flex items-center gap-2"><KeyRound className="size-5 text-emerald-400" /> Reset password</CardTitle><CardDescription className="text-slate-400">Enter your registered number to receive reset instructions.</CardDescription></CardHeader><CardContent><form className="space-y-4"><Input type="tel" placeholder="10-digit phone number" className="border-white/10 bg-slate-950 text-white placeholder:text-slate-500" /><Button className="w-full">Send reset code</Button></form></CardContent></Card></main>;
+  return <main className="flex min-h-screen items-center justify-center bg-slate-950 p-5 text-white">
+    <section className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900 p-7">
+      <Link href="/driver/login" className="mb-5 inline-flex items-center gap-2 text-sm text-emerald-400"><ArrowLeft size={16} /> Back to sign in</Link>
+      <h1 className="flex items-center gap-2 text-xl font-bold"><KeyRound size={20} /> Reset your password</h1>
+      <p className="mt-3 text-sm leading-6 text-slate-300">Driver accounts are managed by your fleet administrator. Ask them to reset your password in the Drivers page, then sign in with the new credentials they give you.</p>
+    </section>
+  </main>;
 }

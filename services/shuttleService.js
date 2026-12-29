@@ -508,7 +508,10 @@ function buildNavigationUrl(sequence) {
 
 function buildShuttleNavUrlFromSession(shuttle) {
   if (!shuttle || !shuttle.sequence) return null;
-  return buildNavigationUrl(shuttle.sequence);
+  const pending = shuttle.sequence.filter((stop) => stop.status === 'PENDING');
+  const pickups = pending.filter((stop) => stop.type === 'PICKUP');
+  const next = (pickups.length ? pickups : pending).sort((a, b) => a.sequenceOrder - b.sequenceOrder)[0];
+  return next ? buildNavigationUrl([next]) : null;
 }
 
 async function getShuttleWithRideDetails(shuttleSessionId) {

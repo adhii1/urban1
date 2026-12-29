@@ -9,6 +9,8 @@ const rideRequestSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    flexySubscriptionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Subscription', index: true },
+    scheduleGroupId: { type: String, index: true },
     // Denormalized customer info at ride-creation time. Stored on the
     // ride so admin/customer views don't need a separate Customer lookup.
     customerName: { type: String, trim: true },
@@ -95,6 +97,12 @@ const rideRequestSchema = new mongoose.Schema(
       default: 'PENDING',
       index: true,
     },
+    rideClass: {
+      type: String,
+      enum: ['GO', 'PREMIER', 'XL'],
+      default: 'GO',
+      index: true,
+    },
     otp: {
       code: { type: String },
       expiresAt: { type: Date },
@@ -109,6 +117,7 @@ const rideRequestSchema = new mongoose.Schema(
         timeCharge: { type: Number },
         nightCharge: { type: Number },
         surgeCharge: { type: Number },
+        classCharge: { type: Number },
       },
       details: {
         distanceKm: { type: Number },
@@ -116,6 +125,9 @@ const rideRequestSchema = new mongoose.Schema(
         surgeMultiplier: { type: Number, default: 1.0 },
         surgeLabel: { type: String },
         isNightTime: { type: Boolean },
+        rideClass: { type: String },
+        rideClassName: { type: String },
+        rideClassMultiplier: { type: Number },
       },
     },
     requestedAt: { type: Date, default: Date.now },
@@ -130,13 +142,23 @@ const rideRequestSchema = new mongoose.Schema(
       index: true,
     },
     scheduledPickupAt: { type: Date, index: true },
+    preferences: {
+      extraLuggage: { type: Boolean, default: false },
+      childSeat: { type: Boolean, default: false },
+      womenDriver: { type: Boolean, default: false },
+      driverLanguage: { type: String, trim: true, maxlength: 40 },
+      note: { type: String, trim: true, maxlength: 300 },
+      paymentIntent: { type: String, enum: ['ON_RIDE', 'ONLINE_AFTER_RIDE'], default: 'ON_RIDE' },
+    },
     acceptedAt: { type: Date },
+    arrivedAt: { type: Date },
     pickupAt: { type: Date },
     completedAt: { type: Date },
     cancelledAt: { type: Date },
     cancelReason: { type: String, trim: true },
     cancellationFee: { type: Number, default: 0 },
     payment: {
+      method: { type: String, enum: ['RAZORPAY', 'UPI_QR', 'PASS'] },
       orderId: { type: String },
       paymentId: { type: String },
       status: { 

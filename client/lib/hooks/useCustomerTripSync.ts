@@ -18,8 +18,9 @@ type TripUpdate = {
 function messageFor(update: TripUpdate) {
   if (update.event === 'STARTED') return 'Your scheduled commute has started.';
   if (update.event === 'COMPLETED') return 'Your scheduled commute has been completed.';
-  if (update.passengerStatus === 'BOARDED') return 'You have been marked as boarded.';
-  if (update.passengerStatus === 'DROPPED') return 'You have arrived at your stop.';
+  if (update.passengerStatus === 'DRIVER_ARRIVED') return 'Your driver has reached your pickup. Have your OTP ready.';
+  if (['BOARDED', 'RIDE_STARTED'].includes(update.passengerStatus || '')) return 'You have been marked as boarded.';
+  if (['DROPPED', 'COMPLETED'].includes(update.passengerStatus || '')) return 'You have arrived at your stop.';
   if (update.passengerStatus === 'NO_SHOW') return 'You were marked as a no-show for this trip.';
   return 'Your scheduled commute has been updated.';
 }

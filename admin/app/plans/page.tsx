@@ -25,6 +25,8 @@ export default function PlansPage() {
     description: '',
     durationDays: 30,
     price: 0,
+    flexy20: 4699,
+    flexy30: 6999,
     pauseDaysAllowed: 0,
     features: '',
   });
@@ -49,8 +51,12 @@ export default function PlansPage() {
 
   const handleCreate = async () => {
     try {
+      const { flexy20, flexy30, ...base } = formData;
       const data = {
-        ...formData,
+        ...base,
+        durationDays: formData.tier === 'Flexy' ? 30 : formData.durationDays,
+        price: formData.tier === 'Flexy' ? flexy20 : formData.price,
+        ...(formData.tier === 'Flexy' ? { flexyPrices: { trips20: flexy20, trips30: flexy30 } } : {}),
         features: formData.features ? formData.features.split(',').map((f: string) => f.trim()).filter(Boolean) : [],
       };
       if (editingPlan) {
@@ -77,7 +83,7 @@ export default function PlansPage() {
     setEditingPlan(null);
     setFormData({
       name: '', serviceType: 'Home-to-Office', tier: 'Flexy', description: '',
-      durationDays: 30, price: 0, pauseDaysAllowed: 0, features: '',
+      durationDays: 30, price: 0, flexy20: 4699, flexy30: 6999, pauseDaysAllowed: 0, features: '',
     });
     setShowModal(true);
   };
@@ -91,6 +97,8 @@ export default function PlansPage() {
       description: plan.description || '',
       durationDays: plan.durationDays || 30,
       price: plan.price || 0,
+      flexy20: plan.flexyPrices?.trips20 || plan.price || 4699,
+      flexy30: plan.flexyPrices?.trips30 || Math.round((plan.price || 4699) * 1.5),
       pauseDaysAllowed: plan.pauseDaysAllowed || 0,
       features: (plan.features || []).join(', '),
     });
@@ -164,7 +172,7 @@ export default function PlansPage() {
                     </span>
                   </td>
                   <td style={{ padding: '12px 18px', fontSize: '12.5px', color: 'var(--text-main)' }}>{p.tier}</td>
-                  <td style={{ padding: '12px 18px', fontSize: '12.5px', color: 'var(--text-main)' }}>₹{p.price}</td>
+                  <td style={{ padding: '12px 18px', fontSize: '12.5px', color: 'var(--text-main)' }}>{p.tier === 'Flexy' ? `20 trips ₹${p.flexyPrices?.trips20 || p.price} · 30 trips ₹${p.flexyPrices?.trips30 || Math.round(p.price * 1.5)}` : `₹${p.price}`}</td>
                   <td style={{ padding: '12px 18px', fontSize: '12.5px', color: 'var(--text-light)' }}>{p.durationDays} days</td>
                   <td style={{ padding: '12px 18px', fontSize: '12.5px', color: 'var(--text-light)' }}>{p.pauseDaysAllowed}</td>
                   <td style={{ padding: '12px 18px' }}>
@@ -237,19 +245,20 @@ export default function PlansPage() {
                   style={{ fontSize: '12px', padding: '10px 12px', resize: 'vertical' }} />
               </div>
               <div style={{ display: 'flex', gap: '12px' }}>
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                {formData.tier !== 'Flexy' && <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <label htmlFor="plan-duration" style={{ fontSize: '9px', fontWeight: 700, color: 'var(--text-light)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Duration (Days)</label>
                   <input id="plan-duration" className="form-input" type="number" min={1}
                     value={formData.durationDays} onChange={(e) => setFormData({ ...formData, durationDays: parseInt(e.target.value) || 30 })}
                     style={{ fontSize: '12px', padding: '10px 12px' }} />
-                </div>
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                </div>}
+                {formData.tier !== 'Flexy' && <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <label htmlFor="plan-price" style={{ fontSize: '9px', fontWeight: 700, color: 'var(--text-light)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Price (₹)</label>
                   <input id="plan-price" className="form-input" type="number" min={0}
                     value={formData.price} onChange={(e) => setFormData({ ...formData, price: parseInt(e.target.value) || 0 })}
                     style={{ fontSize: '12px', padding: '10px 12px' }} />
-                </div>
+                </div>}
               </div>
+              {formData.tier === 'Flexy' && <div style={{ display: 'flex', gap: 12 }}><label style={{ flex: 1, fontSize: 12 }}>20 trips / month (₹)<input className="form-input" type="number" min={1} value={formData.flexy20} onChange={(e) => setFormData({ ...formData, flexy20: Number(e.target.value) })} /></label><label style={{ flex: 1, fontSize: 12 }}>30 trips / month (₹)<input className="form-input" type="number" min={1} value={formData.flexy30} onChange={(e) => setFormData({ ...formData, flexy30: Number(e.target.value) })} /></label></div>}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                 <label htmlFor="plan-pause" style={{ fontSize: '9px', fontWeight: 700, color: 'var(--text-light)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Pause Days Allowed</label>
                 <input id="plan-pause" className="form-input" type="number" min={0}

@@ -1,0 +1,50 @@
+/* Uber Base inspired override for the served customer app. */
+:root {
+  --clr-primary-green: #111111;
+  --clr-dark-navy: #111111;
+  --clr-text-main: #1a1a1a;
+  --clr-text-light: #545454;
+  --clr-light-bg: #f6f6f6;
+  --bg-green-light: #f0f0f0;
+  --radius-sm: 8px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 12px;
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: 0 8px 28px rgba(0, 0, 0, .08);
+}
+
+body { background: #f6f6f6; color: #1a1a1a; }
+.dashboard-body { background: #f6f6f6; }
+.dashboard-header { background: #fff; border-bottom: 1px solid #e2e2e2; box-shadow: none; }
+.dashboard-header-container { min-height: 60px; }
+.user-name, .greeting-text, .logo-text { color: #111; }
+.btn-notification, .btn-back { background: #f0f0f0; color: #111; }
+.btn-primary, .btn-redesign-primary, .btn-green, .btn-card, .btn-full.btn-primary {
+  background: #111;
+  color: #fff;
+  border-radius: 8px;
+  box-shadow: none;
+}
+.btn-primary:hover, .btn-redesign-primary:hover, .btn-green:hover, .btn-card:hover { background: #2a2a2a; transform: none; box-shadow: none; }
+.btn-secondary { background: #fff; color: #111; border: 1px solid #d4d4d4; border-radius: 8px; }
+.glass-card, .trip-card, .route-card, .wallet-card, .settings-card, .profile-card, .support-card {
+  background: #fff;
+  border: 1px solid #e2e2e2;
+  border-radius: 12px;
+  box-shadow: none;
+}
+.bottom-nav { background: #fff; border-top: 1px solid #e2e2e2; box-shadow: none; }
+.nav-item.active { color: #111; }
+.nav-fab { background: #111; box-shadow: none; }
+.input-with-prefix input, .form-input, input, textarea, select { border-radius: 8px; }
+input:focus, textarea:focus, select:focus { border-color: #111; outline-color: #111; }
+.tracking-bottom-sheet { border-radius: 18px 18px 0 0; box-shadow: 0 -8px 32px rgba(0,0,0,.1); }
+.tracking-bottom-sheet .btn-primary, .tracking-bottom-sheet .btn-secondary, .tracking-bottom-sheet .btn-danger { border-radius: 8px; min-height: 46px; }
+.tracking-bottom-sheet .btn-danger { background: #b42318; color: #fff; }
+#btn-sos-floating { background: #b42318 !important; border-radius: 999px !important; box-shadow: none !important; }
+.home-hero, .hero { background: #111; }
+.home-hero h1, .hero-title { color: #fff; }
+.badge-green, .status-success { background: #eef7f1; color: #14603f; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #111; outline-offset: 3px; }

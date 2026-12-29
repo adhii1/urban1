@@ -230,7 +230,7 @@ const createTicket = asyncWrapper(async (req, res) => {
   await publishCustomerOperation({
     type: 'SUPPORT_TICKET_CREATED',
     customerId: customer?._id,
-    title: 'Customer opened a support request',
+    title: `${req.user.role || 'User'} opened a support request`,
     summary: `${ticket.category.replace('_', ' ')} · ${ticket.subject}`,
     metadata: { ticketId: ticket._id.toString(), category: ticket.category, priority: ticket.priority },
   });

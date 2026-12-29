@@ -249,6 +249,8 @@ async function dispatchBundle(bundleRides) {
         expiresAt: primary.expiresAt,
         fareEstimate: primary.fare?.estimated,
         tripDistance: primary.fare?.details?.distanceKm,
+        rideClass: primary.rideClass || 'GO',
+        rideClassName: primary.fare?.details?.rideClassName,
         isBundleOffer: true // Backend marker if needed, frontend ignores unknown fields
       });
 

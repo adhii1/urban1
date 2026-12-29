@@ -14,11 +14,11 @@ import {
   User,
 } from 'lucide-react';
 import { useDriverSocket } from '@/lib/hooks/useDriverSocket';
-import type { ShuttleRide, ActiveShuttle, ShuttleSequenceEntry } from '@/lib/hooks/useDriverSocket';
+import type { ShuttleRide, ActiveShuttle } from '@/lib/hooks/useDriverSocket';
 import { useToastStore } from '@/stores/toastStore';
 import DriverLocationPicker from './DriverLocationPicker';
 import DriverMap from '@/components/shared/DriverMap';
-import type { ShuttleStopMarker } from '@/components/shared/DriverMap';
+import LiveRideMap from '@/components/shared/LiveRideMap';
 
 export default function DriverRideQueuePage() {
   const {
@@ -32,6 +32,7 @@ export default function DriverRideQueuePage() {
     acceptRide,
     rejectRide,
     headToPickup,
+    markReached,
     verifyOtp,
     completeRide,
     cancelRide,
@@ -45,7 +46,6 @@ export default function DriverRideQueuePage() {
     acceptShuttleRides,
     verifyShuttlePickup,
     completeShuttleDrop,
-    getShuttleNavigationUrl,
     cancelShuttle,
   } = useDriverSocket();
   const addToast = useToastStore((s) => s.addToast);
@@ -54,6 +54,7 @@ export default function DriverRideQueuePage() {
   const [isLocating, setIsLocating] = useState(false);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [manualLocation, setManualLocation] = useState<{ lat: number; lng: number; address: string } | null>(null);
+  const [deviceLocation, setDeviceLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [selectedShuttleRideIds, setSelectedShuttleRideIds] = useState<Set<string>>(new Set());
   const [shuttleOtps, setShuttleOtps] = useState<Record<string, string>>({});
   const locationIntervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -70,12 +71,13 @@ export default function DriverRideQueuePage() {
         locationIntervalRef.current = setInterval(() => {
           updateLocation(loc.lat, loc.lng);
           if (shuttleModeRef.current) fetchShuttleListing(loc.lat, loc.lng);
-        }, 30000);
+        }, activeRide ? 6000 : 30000);
       } else if (navigator.geolocation) {
         const onError = (err: GeolocationPositionError) => {
           addToast(`Location update failed: ${err.message || 'unknown error'}`, 'error');
         };
         const onSuccess = (pos: GeolocationPosition) => {
+          setDeviceLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
           updateLocation(pos.coords.latitude, pos.coords.longitude);
           if (shuttleModeRef.current) fetchShuttleListing(pos.coords.latitude, pos.coords.longitude);
         };
@@ -85,11 +87,12 @@ export default function DriverRideQueuePage() {
             enableHighAccuracy: true,
             timeout: 10000,
           });
-        }, 30000); // every 30s
+        }, activeRide ? 6000 : 30000); // faster updates during a live trip
 
         // Initial location
         navigator.geolocation.getCurrentPosition(
           (pos) => {
+            setDeviceLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
             updateLocation(pos.coords.latitude, pos.coords.longitude);
             if (shuttleModeRef.current) fetchShuttleListing(pos.coords.latitude, pos.coords.longitude);
           },
@@ -101,7 +104,7 @@ export default function DriverRideQueuePage() {
     return () => {
       if (locationIntervalRef.current) clearInterval(locationIntervalRef.current);
     };
-  }, [isOnline, updateLocation, addToast, manualLocation, fetchShuttleListing]);
+  }, [isOnline, updateLocation, addToast, manualLocation, fetchShuttleListing, activeRide?.rideRequestId]);
 
   const handleToggleOnline = () => {
     if (isOnline) {
@@ -312,220 +315,36 @@ export default function DriverRideQueuePage() {
         )}
       </div>
 
-      {/* Active Ride Panel */}
-      {activeRide && (
-        <div style={{
-          background: 'linear-gradient(135deg, rgba(22,193,93,0.15), rgba(22,193,93,0.05))',
-          borderRadius: '14px', padding: '16px',
-          border: '1px solid rgba(22,193,93,0.3)', marginBottom: '16px',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-            <Car size={16} color="#16C15D" />
-            <span style={{ fontSize: '13px', color: '#16C15D', fontWeight: 700 }}>
-              {activeRide.status === 'ACCEPTED' && 'Accepted — Navigate to Pickup'}
-              {activeRide.status === 'DRIVER_ARRIVING' && `Heading to Pickup — ETA ${activeRide.pickupEtaMinutes || '--'} min`}
-              {activeRide.status === 'IN_PROGRESS' && 'In Progress — Navigate to Drop'}
-              {activeRide.status === 'PENDING' && 'Pending Acceptance'}
-            </span>
-          </div>
-
-          {activeRide.customerName && (
-            <p style={{ fontSize: '13px', color: '#FFF', fontWeight: 700, marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <User size={13} color="#16C15D" /> {activeRide.customerName}
-            </p>
-          )}
-
-          {activeRide.pickup && (
-            <div style={{ marginBottom: '8px' }}>
-              <p style={{ fontSize: '10px', color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Pickup</p>
-              <p style={{ fontSize: '13px', color: '#FFF', fontWeight: 600 }}>{activeRide.pickup.address}</p>
-            </div>
-          )}
-          {activeRide.drop && (
-            <div style={{ marginBottom: '12px' }}>
-              <p style={{ fontSize: '10px', color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Drop</p>
-              <p style={{ fontSize: '13px', color: '#FFF', fontWeight: 600 }}>{activeRide.drop.address}</p>
-            </div>
-          )}
-
-          {/* Fare Information */}
-          {activeRide.fareEstimate && (
-            <div style={{
-              background: 'rgba(22,193,93,0.1)',
-              border: '1px solid rgba(22,193,93,0.2)',
-              borderRadius: '10px',
-              padding: '10px',
-              marginBottom: '12px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center'
-            }}>
-              <div>
-                <p style={{ fontSize: '10px', color: '#94A3B8', marginBottom: '2px' }}>ESTIMATED FARE</p>
-                <p style={{ fontSize: '18px', color: '#16C15D', fontWeight: 700 }}>₹{activeRide.fareEstimate}</p>
-              </div>
-              {activeRide.tripDistance !== undefined && activeRide.tripDistance !== null && (
-                <div style={{ textAlign: 'right' }}>
-                  <p style={{ fontSize: '10px', color: '#94A3B8', marginBottom: '2px' }}>DISTANCE</p>
-                  <p style={{ fontSize: '14px', color: '#FFF', fontWeight: 600 }}>{activeRide.tripDistance.toFixed(1)} km</p>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Navigation button */}
-          {activeRide.status === 'ACCEPTED' && activeRide.pickup && (
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
-              <button
-                onClick={handleHeadToPickup}
-                style={{
-                  flex: 1, padding: '12px', background: '#2563EB', color: '#FFF',
-                  border: 'none', borderRadius: '10px', fontWeight: 700, fontSize: '13px',
-                  cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                }}
-              >
-                <Navigation size={14} /> Head to Pickup
-              </button>
-              <a
-                href={buildNavUrl(activeRide.pickup)}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  padding: '12px 16px', background: '#4285F4', color: '#FFF',
-                  borderRadius: '10px', textDecoration: 'none', fontWeight: 700, fontSize: '13px',
-                  display: 'flex', alignItems: 'center', gap: '6px',
-                }}
-              >
-                <Navigation size={14} /> Map
-              </a>
-            </div>
-          )}
-
-          {activeRide.status === 'DRIVER_ARRIVING' && activeRide.pickup && (
-            <div style={{ marginBottom: '12px' }}>
-              <div style={{
-                background: 'rgba(37,99,235,0.15)', borderRadius: '10px', padding: '12px',
-                textAlign: 'center', marginBottom: '10px',
-              }}>
-                <div style={{ fontSize: '11px', color: '#94A3B8', marginBottom: '4px' }}>ESTIMATED PICKUP TIME</div>
-                <div style={{ fontSize: '24px', fontWeight: 800, color: '#2563EB' }}>
-                  {activeRide.pickupEtaMinutes || '--'}
-                  <span style={{ fontSize: '12px', fontWeight: 600, marginLeft: '4px' }}>min</span>
-                </div>
-              </div>
-              <a
-                href={buildNavUrl(activeRide.pickup)}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                  width: '100%', padding: '12px', background: '#4285F4', color: '#FFF',
-                  borderRadius: '10px', textDecoration: 'none', fontWeight: 700, fontSize: '13px',
-                }}
-              >
-                <Navigation size={14} /> Open in Google Maps
-              </a>
-            </div>
-          )}
-
-          {activeRide.status === 'IN_PROGRESS' && activeRide.drop && (
-            <div>
-              {/* Map for driver during IN_PROGRESS */}
-              {activeRide.pickup && activeRide.drop && (
-                <div style={{ marginBottom: '12px' }}>
-                  <DriverMap
-                    pickupLocation={activeRide.pickup}
-                    dropLocation={activeRide.drop}
-                    status="IN_PROGRESS"
-                  />
-                  <div style={{ marginTop: '8px', fontSize: '11px', color: '#94A3B8', textAlign: 'center' }}>
-                    Route to destination
-                  </div>
-                </div>
-              )}
-
-              {/* ETA to drop for driver */}
-              {activeRide.dropoffEtaMinutes && (
-                <div style={{
-                  background: 'rgba(37,99,235,0.15)',
-                  borderRadius: '10px',
-                  padding: '12px',
-                  marginBottom: '12px',
-                  textAlign: 'center',
-                }}>
-                  <div style={{ fontSize: '11px', color: '#94A3B8', marginBottom: '4px' }}>ETA TO DROP</div>
-                  <div style={{ fontSize: '24px', fontWeight: 800, color: '#2563EB' }}>
-                    {activeRide.dropoffEtaMinutes}
-                    <span style={{ fontSize: '12px', fontWeight: 600, marginLeft: '4px' }}>min</span>
-                  </div>
-                </div>
-              )}
-
-              <a href={buildNavUrl(activeRide.drop, activeRide.stops)} target="_blank" rel="noopener noreferrer" style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                width: '100%', padding: '12px', background: '#4285F4', color: '#FFF',
-                borderRadius: '10px', textDecoration: 'none', fontWeight: 700, fontSize: '13px',
-                marginBottom: '12px',
-              }}>
-                <Navigation size={14} /> Navigate to Drop ({activeRide.stops?.length || 0} stops)
-              </a>
-            </div>
-          )}
-
-          {/* OTP Verification — shown when driver is arriving at pickup */}
-          {activeRide.status === 'DRIVER_ARRIVING' && (
-            <div style={{ marginBottom: '12px' }}>
-              <p style={{ fontSize: '10px', color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>
-                Customer OTP (verify at pickup)
-              </p>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                  placeholder="6-digit"
-                  style={{
-                    flex: 1, padding: '12px', background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.1)', borderRadius: '10px',
-                    color: '#FFF', fontSize: '18px', textAlign: 'center', letterSpacing: '8px',
-                    fontWeight: 700, fontFamily: 'monospace',
-                  }}
-                />
-                <button onClick={handleVerifyOtp} style={{
-                  padding: '12px 20px', background: '#16C15D', color: '#FFF',
-                  border: 'none', borderRadius: '10px', fontWeight: 700, fontSize: '12px',
-                  cursor: 'pointer',
-                }}>
-                  Verify
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Action buttons */}
-          <div style={{ display: 'flex', gap: '8px' }}>
-            {activeRide.status === 'IN_PROGRESS' && (
-              <button onClick={handleComplete} style={{
-                flex: 1, padding: '12px', background: '#16C15D', color: '#FFF',
-                border: 'none', borderRadius: '10px', fontWeight: 700, fontSize: '12px',
-                cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
-              }}>
-                <CheckCircle2 size={14} /> Complete Ride
-              </button>
-            )}
-            <button onClick={handleCancel} style={{
-              flex: activeRide.status === 'IN_PROGRESS' ? 0 : 1,
-              padding: '12px 20px', background: 'rgba(239,68,68,0.15)', color: '#EF4444',
-              border: '1px solid rgba(239,68,68,0.3)', borderRadius: '10px', fontWeight: 700,
-              fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px',
-            }}>
-              <X size={14} /> Cancel
-            </button>
-          </div>
+      {activeRide && <section className="trip-guide trip-panel trip-current">
+        <div className="trip-panel-top"><span className="trip-eyebrow">CURRENT CAB RIDE</span><span className="trip-status">{activeRide.status === 'IN_PROGRESS' ? 'Customer on board' : activeRide.arrivedAt ? 'Reached pickup' : 'Heading to pickup'}</span></div>
+        <h2>{activeRide.customerName || 'Your customer'}</h2>
+        <p className="trip-address">{activeRide.status === 'IN_PROGRESS' ? activeRide.drop?.address : activeRide.pickup?.address}</p>
+        <div className="trip-steps"><span className={!activeRide.arrivedAt ? 'current' : ''}>1. Reach pickup</span><span className={activeRide.arrivedAt && activeRide.status !== 'IN_PROGRESS' ? 'current' : ''}>2. Verify OTP</span><span className={activeRide.status === 'IN_PROGRESS' ? 'current' : ''}>3. Drop off</span></div>
+        <div className="driver-live-map">
+          <LiveRideMap
+            driver={(() => { const position = manualLocation || deviceLocation; return position ? { coordinates: [position.lng, position.lat] as [number, number] } : null; })()}
+            pickup={activeRide.pickup || null}
+            drop={activeRide.drop || null}
+            stops={(activeRide.stops || []).filter((stop) => stop?.coordinates)}
+            status={activeRide.status}
+            height="260px"
+          />
         </div>
-      )}
+        <p className="trip-help">{activeRide.status === 'IN_PROGRESS' ? 'Follow the route to the customer’s destination.' : 'Mark Reached at the pickup. Ask the customer for their OTP before starting the ride.'}</p>
+        {activeRide.status === 'IN_PROGRESS' && activeRide.drop ? <>
+          <a className="trip-button secondary" href={buildNavUrl(activeRide.drop, activeRide.stops)} target="_blank" rel="noopener noreferrer"><Navigation size={18} />Navigate to Drop</a>
+          <button className="trip-button" disabled={!isConnected} onClick={handleComplete}>Complete Ride</button>
+        </> : <>
+          {activeRide.pickup && <a className="trip-button secondary" href={buildNavUrl(activeRide.pickup)} target="_blank" rel="noopener noreferrer"><Navigation size={18} />Navigate to this pickup</a>}
+          {activeRide.status === 'ACCEPTED' && <button className="trip-button" disabled={!isConnected} onClick={handleHeadToPickup}>Head to pickup</button>}
+          {activeRide.status === 'DRIVER_ARRIVING' && (activeRide.arrivedAt ? <form className="trip-next-action" onSubmit={(event) => { event.preventDefault(); handleVerifyOtp(); }}>
+            <label htmlFor="cab-pickup-otp">Customer pickup OTP</label><p>Enter the code shared by this customer.</p><div className="trip-otp-row"><input id="cab-pickup-otp" inputMode="numeric" autoComplete="off" pattern="[0-9]{6}" maxLength={6} minLength={6} value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, ''))} placeholder="6-digit OTP" required /><button className="trip-button" disabled={!isConnected || otp.length !== 6}>Verify</button></div>
+          </form> : <button className="trip-button" disabled={!isConnected} onClick={() => markReached(activeRide.rideRequestId)}>Reached customer</button>)}
+        </>}
+        {activeRide.fareEstimate != null && <p className="trip-help">{activeRide.rideClassName || 'Uber Go'} · Estimated fare: ₹{activeRide.fareEstimate}. Final fare is confirmed after the ride.</p>}
+        {!isConnected && <p role="status">Reconnecting… wait before updating the ride.</p>}
+        {activeRide.status !== 'IN_PROGRESS' && <button className="trip-text-button" onClick={handleCancel}>Cancel ride</button>}
+      </section>}
 
       {/* ActiveShuttle Panel */}
       {activeShuttle && (
@@ -534,9 +353,10 @@ export default function DriverRideQueuePage() {
           shuttleOtps={shuttleOtps}
           setShuttleOtps={setShuttleOtps}
           driverLocation={manualLocation ? { coordinates: [manualLocation.lng, manualLocation.lat] as [number, number] } : undefined}
+          onReached={markReached}
+          connected={isConnected}
           onVerifyPickup={(rideRequestId, otp) => verifyShuttlePickup(activeShuttle.shuttleSessionId, rideRequestId, otp)}
           onCompleteDrop={(rideRequestId) => completeShuttleDrop(activeShuttle.shuttleSessionId, rideRequestId)}
-          onNavigate={() => getShuttleNavigationUrl(activeShuttle.shuttleSessionId)}
           onCancel={() => {
             if (confirm('Cancel entire shuttle? All customers will need to re-book.')) {
               cancelShuttle(activeShuttle.shuttleSessionId, 'Driver cancelled shuttle');
@@ -742,7 +562,7 @@ function IncomingRideCard({
           alignItems: 'center'
         }}>
           <div>
-            <p style={{ fontSize: '10px', color: '#94A3B8', marginBottom: '2px' }}>ESTIMATED FARE</p>
+            <p style={{ fontSize: '10px', color: '#94A3B8', marginBottom: '2px' }}>{ride.rideClassName || 'Uber Go'} · ESTIMATED FARE</p>
             <p style={{ fontSize: '16px', color: '#16C15D', fontWeight: 700 }}>₹{ride.fareEstimate}</p>
           </div>
           {ride.tripDistance !== undefined && ride.tripDistance !== null && (
@@ -875,223 +695,39 @@ function ShuttleRideListing({
   );
 }
 
-function ActiveShuttlePanel({
-  shuttle,
-  shuttleOtps,
-  setShuttleOtps,
-  driverLocation,
-  onVerifyPickup,
-  onCompleteDrop,
-  onNavigate,
-  onCancel,
-}: {
+function ActiveShuttlePanel({ shuttle, shuttleOtps, setShuttleOtps, driverLocation, onVerifyPickup, onCompleteDrop, onReached, connected, onCancel }: {
   shuttle: ActiveShuttle;
   shuttleOtps: Record<string, string>;
   setShuttleOtps: (otps: Record<string, string> | ((prev: Record<string, string>) => Record<string, string>)) => void;
   driverLocation?: { coordinates: [number, number] };
   onVerifyPickup: (rideRequestId: string, otp: string) => void;
   onCompleteDrop: (rideRequestId: string) => void;
-  onNavigate: () => void;
+  onReached: (rideRequestId: string) => void;
+  connected: boolean;
   onCancel: () => void;
 }) {
-  const pendingPickups = shuttle.sequence.filter((s: ShuttleSequenceEntry) => s.type === 'PICKUP' && s.status === 'PENDING');
-  const completedPickups = shuttle.sequence.filter((s: ShuttleSequenceEntry) => s.type === 'PICKUP' && s.status === 'COMPLETED');
-  const pendingDrops = shuttle.sequence.filter((s: ShuttleSequenceEntry) => s.type === 'DROP' && s.status === 'PENDING');
-  const completedDrops = shuttle.sequence.filter((s: ShuttleSequenceEntry) => s.type === 'DROP' && s.status === 'COMPLETED');
-
-  const mapStops: ShuttleStopMarker[] = shuttle.sequence.map((s) => ({
-    coordinates: s.location.coordinates,
-    type: s.type,
-    label: s.customerName,
-    status: s.status,
-    sequenceOrder: s.sequenceOrder,
-  }));
-
-  return (
-    <div style={{
-      background: 'linear-gradient(135deg, rgba(37,99,235,0.15), rgba(37,99,235,0.05))',
-      borderRadius: '14px', padding: '16px',
-      border: '1px solid rgba(37,99,235,0.3)', marginBottom: '16px',
-    }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-            <Car size={16} color="#2563EB" />
-            <span style={{ fontSize: '14px', color: '#2563EB', fontWeight: 700 }}>
-              Shuttle Active
-            </span>
-          </div>
-          <p style={{ fontSize: '11px', color: '#94A3B8' }}>
-            {completedDrops.length}/{shuttle.totalRides} completed
-          </p>
-        </div>
-        {shuttle.navigationUrl && (
-          <a
-            href={shuttle.navigationUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              padding: '10px 16px', background: '#4285F4', color: '#FFF',
-              borderRadius: '10px', textDecoration: 'none', fontWeight: 700, fontSize: '12px',
-              display: 'flex', alignItems: 'center', gap: '6px',
-            }}
-          >
-            <Navigation size={14} /> Navigate All
-          </a>
-        )}
-      </div>
-
-      {/* Shuttle Map */}
-      {mapStops.length > 0 && (
-        <div style={{ marginBottom: '14px' }}>
-          <DriverMap
-            driverLocation={driverLocation}
-            allStops={mapStops}
-            height="240px"
-            showRouteLine={true}
-          />
-        </div>
-      )}
-
-      {pendingPickups.length > 0 && (
-        <div style={{
-          background: 'rgba(245,158,11,0.08)', borderRadius: '10px', padding: '12px',
-          border: '1px solid rgba(245,158,11,0.25)', marginBottom: '12px',
-        }}>
-          <p style={{ fontSize: '11px', color: '#F59E0B', fontWeight: 700, marginBottom: '10px' }}>
-            PENDING PICKUPS ({pendingPickups.length})
-          </p>
-          {pendingPickups.map((entry) => {
-            const ride = shuttle.rides.find((r) => r.rideRequestId === entry.rideRequestId);
-            return (
-              <div key={entry.rideRequestId} style={{
-                background: 'rgba(0,0,0,0.2)', borderRadius: '8px', padding: '10px',
-                marginBottom: '8px',
-              }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <span style={{ fontSize: '12px', color: '#FFF', fontWeight: 600 }}>{entry.customerName}</span>
-                  <span style={{ fontSize: '10px', color: '#94A3B8' }}>Pickup</span>
-                </div>
-                <p style={{ fontSize: '11px', color: '#94A3B8', marginBottom: '8px' }}>
-                  {entry.location.address}
-                </p>
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={shuttleOtps[entry.rideRequestId] || ''}
-                    onChange={(e) => setShuttleOtps((prev) => ({
-                      ...prev,
-                      [entry.rideRequestId]: e.target.value.replace(/\D/g, ''),
-                    }))}
-                    placeholder="OTP"
-                    style={{
-                      flex: 1, padding: '8px 10px', background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.15)', borderRadius: '8px',
-                      color: '#FFF', fontSize: '13px', textAlign: 'center', letterSpacing: '4px',
-                      fontWeight: 700, fontFamily: 'monospace',
-                    }}
-                  />
-                  <button
-                    onClick={() => {
-                      const otp = shuttleOtps[entry.rideRequestId] || '';
-                      if (otp.length < 4) return;
-                      onVerifyPickup(entry.rideRequestId, otp);
-                      setShuttleOtps((prev) => ({ ...prev, [entry.rideRequestId]: '' }));
-                    }}
-                    style={{
-                      padding: '8px 14px', background: '#16C15D', color: '#FFF',
-                      border: 'none', borderRadius: '8px', fontWeight: 700, fontSize: '11px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Picked Up
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {completedPickups.length > 0 && (
-        <div style={{ marginBottom: '12px' }}>
-          <p style={{ fontSize: '11px', color: '#16C15D', fontWeight: 700, marginBottom: '8px' }}>
-            PICKED UP ({completedPickups.length})
-          </p>
-          {completedPickups.map((entry) => (
-            <div key={entry.rideRequestId} style={{
-              display: 'flex', alignItems: 'center', gap: '8px',
-              marginBottom: '6px',
-            }}>
-              <CheckCircle2 size={14} color="#16C15D" />
-              <span style={{ fontSize: '12px', color: '#FFF', fontWeight: 600 }}>{entry.customerName}</span>
-              <span style={{ fontSize: '10px', color: '#94A3B8' }}>— {entry.location.address}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {pendingDrops.length > 0 && (
-        <div style={{
-          background: 'rgba(239,68,68,0.08)', borderRadius: '10px', padding: '12px',
-          border: '1px solid rgba(239,68,68,0.2)', marginBottom: '12px',
-        }}>
-          <p style={{ fontSize: '11px', color: '#EF4444', fontWeight: 700, marginBottom: '10px' }}>
-            PENDING DROPS ({pendingDrops.length})
-          </p>
-          {pendingDrops.map((entry) => (
-            <div key={entry.rideRequestId} style={{
-              background: 'rgba(0,0,0,0.2)', borderRadius: '8px', padding: '10px',
-              marginBottom: '8px',
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                <span style={{ fontSize: '12px', color: '#FFF', fontWeight: 600 }}>{entry.customerName}</span>
-                <span style={{ fontSize: '10px', color: '#94A3B8' }}>Drop</span>
-              </div>
-              <p style={{ fontSize: '11px', color: '#94A3B8', marginBottom: '8px' }}>
-                {entry.location.address}
-              </p>
-              <button
-                onClick={() => onCompleteDrop(entry.rideRequestId)}
-                style={{
-                  width: '100%', padding: '8px', background: '#EF4444', color: '#FFF',
-                  border: 'none', borderRadius: '8px', fontWeight: 700, fontSize: '11px',
-                  cursor: 'pointer',
-                }}
-              >
-                Complete Drop
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {completedDrops.length > 0 && (
-        <div style={{ marginBottom: '12px' }}>
-          <p style={{ fontSize: '11px', color: '#16C15D', fontWeight: 700, marginBottom: '8px' }}>
-            DROPPED ({completedDrops.length})
-          </p>
-          {completedDrops.map((entry) => (
-            <div key={entry.rideRequestId} style={{
-              display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px',
-            }}>
-              <CheckCircle2 size={14} color="#16C15D" />
-              <span style={{ fontSize: '12px', color: '#FFF', fontWeight: 600 }}>{entry.customerName}</span>
-              <span style={{ fontSize: '10px', color: '#94A3B8' }}>— {entry.location.address}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <button onClick={onCancel} style={{
-        width: '100%', padding: '10px', background: 'rgba(239,68,68,0.1)',
-        border: '1px solid rgba(239,68,68,0.3)', borderRadius: '10px',
-        color: '#EF4444', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
-      }}>
-        Cancel Shuttle
-      </button>
-    </div>
-  );
+  const pending = shuttle.sequence.filter((stop) => stop.status === 'PENDING');
+  const pickups = pending.filter((stop) => stop.type === 'PICKUP');
+  const next = [...(pickups.length ? pickups : pending)].sort((a, b) => a.sequenceOrder - b.sequenceOrder)[0];
+  const finished = shuttle.sequence.filter((stop) => stop.type === 'DROP' && stop.status === 'COMPLETED').length;
+  const otp = next ? shuttleOtps[next.rideRequestId] || '' : '';
+  const coords = next?.location.coordinates;
+  return <section className="trip-guide trip-panel trip-current">
+    <div className="trip-panel-top"><span className="trip-eyebrow">SHARED OFFICE RIDE</span><span className="trip-status">{finished}/{shuttle.totalRides} dropped off</span></div>
+    {next ? <>
+      <p className="trip-eyebrow trip-help">NEXT {next.type === 'PICKUP' ? 'CUSTOMER PICKUP' : 'DROP-OFF'}</p>
+      <h2>{next.customerName}</h2><p className="trip-address">{next.location.address}</p>
+      <div className="trip-steps"><span className={next.type === 'PICKUP' && !next.arrivedAt ? 'current' : ''}>1. Reach pickup</span><span className={next.arrivedAt && next.type === 'PICKUP' ? 'current' : ''}>2. Verify OTP</span><span className={next.type === 'DROP' ? 'current' : ''}>3. Continue route</span></div>
+      <DriverMap driverLocation={driverLocation} allStops={[{ coordinates: next.location.coordinates, type: next.type, label: next.customerName, status: next.status, sequenceOrder: next.sequenceOrder }]} height="240px" showRouteLine={false} />
+      {coords && <a className="trip-button secondary" href={`https://www.google.com/maps/dir/?api=1&destination=${coords[1]},${coords[0]}&travelmode=driving`} target="_blank" rel="noopener noreferrer"><Navigation size={18} />Navigate to this {next.type === 'PICKUP' ? 'pickup' : 'drop-off'}</a>}
+      {next.type === 'PICKUP' ? next.arrivedAt ? <form className="trip-next-action" onSubmit={(event) => { event.preventDefault(); onVerifyPickup(next.rideRequestId, otp); }}>
+        <label htmlFor="shared-pickup-otp">Customer pickup OTP</label><p>Ask {next.customerName} for their own code before boarding.</p>
+        <div className="trip-otp-row"><input id="shared-pickup-otp" inputMode="numeric" autoComplete="off" pattern="[0-9]{4,6}" minLength={4} maxLength={6} value={otp} onChange={(event) => setShuttleOtps((prev) => ({ ...prev, [next.rideRequestId]: event.target.value.replace(/\D/g, '') }))} placeholder="Enter OTP" required /><button className="trip-button" disabled={!connected || otp.length < 4}>Verify & pick up</button></div>
+      </form> : <button className="trip-button" disabled={!connected} onClick={() => onReached(next.rideRequestId)}>Reached customer</button> : <button className="trip-button" disabled={!connected} onClick={() => onCompleteDrop(next.rideRequestId)}>Confirm customer dropped off</button>}
+      {!connected && <p role="status">Reconnecting… wait before updating this stop.</p>}
+      <p className="trip-help">{pickups.length ? `${pickups.length} pickup${pickups.length === 1 ? '' : 's'} remaining. Each customer needs their own arrival and OTP confirmation before drop-offs begin.` : 'All pickups complete. Follow the drop-off sequence.'}</p>
+    </> : <h2>All customers dropped off</h2>}
+    <details className="trip-help"><summary>View all stops</summary><ol className="trip-passenger-list">{[...shuttle.sequence].sort((a, b) => a.sequenceOrder - b.sequenceOrder).map((stop) => <li key={`${stop.rideRequestId}-${stop.type}`}><span className="trip-passenger-number">{stop.sequenceOrder}</span><div><strong>{stop.customerName}</strong><p>{stop.location.address}</p><span>{stop.type === 'PICKUP' ? 'Pickup' : 'Drop-off'} · {stop.status === 'COMPLETED' ? 'Complete' : 'Pending'}</span></div></li>)}</ol></details>
+    <button className="trip-text-button" onClick={onCancel}>Cancel shared ride</button>
+  </section>;
 }

@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
+import { api } from '@/lib/api/client';
 import { CreditCard, Pause, Loader, AlertCircle, CheckCircle, Clock3, Calendar, ShieldAlert, Phone, Plus, Trash2, X, ChevronDown } from 'lucide-react';
 import {
   useCustomerSubscriptions,
@@ -188,6 +190,23 @@ function SubscriptionCard({
   const isActive = subscription.status === 'ACTIVE';
   const canPause = isActive && (subscription.remainingPauseDays || 0) > 0;
   const days = formatDays(subscription.scheduleDays);
+  const isFlexy = subscription.subscriptionType === 'FLEXY';
+  const isShuttlePass = subscription.subscriptionType === 'SHUTTLE' && subscription.isPass;
+  const tomorrowDate = new Date(Date.now() + 86400000).toLocaleDateString('en-CA');
+  const tomorrowOverride = subscription.scheduleOverrides?.find((item) => item.date === tomorrowDate);
+  const [tomorrowPickup, setTomorrowPickup] = useState(tomorrowOverride?.pickupTime || subscription.pickupTime || '08:00');
+  const [tomorrowReturn, setTomorrowReturn] = useState(tomorrowOverride?.returnPickupTime || subscription.returnPickupTime || '18:00');
+  const [timingStatus, setTimingStatus] = useState('');
+  const [timingBusy, setTimingBusy] = useState(false);
+
+  const saveTomorrowTiming = async () => {
+    setTimingBusy(true); setTimingStatus('');
+    try {
+      await api.put(`/customer/subscriptions/${subscription._id}/tomorrow-timing`, { date: tomorrowDate, pickupTime: tomorrowPickup, returnPickupTime: tomorrowReturn });
+      setTimingStatus('Tomorrow’s timing saved. Your driver trip was updated.');
+    } catch (reason) { setTimingStatus(reason instanceof Error ? reason.message : 'Could not update timing.'); }
+    finally { setTimingBusy(false); }
+  };
 
   return (
     <div style={{ background: '#FFF', borderRadius: '14px', padding: '20px', boxShadow: '0 1px 4px rgba(0,0,0,0.05)', marginBottom: '16px' }}>
@@ -220,7 +239,7 @@ function SubscriptionCard({
       </div>
 
       {/* Pickup time + days: what distinguishes one subscription from another. */}
-      {(subscription.pickupTime || days) && (
+      {!isFlexy && !isShuttlePass && (subscription.pickupTime || days) && (
         <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginBottom: '12px', fontSize: '12px', color: '#475569' }}>
           {subscription.pickupTime && (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontWeight: 600 }}>
@@ -235,9 +254,14 @@ function SubscriptionCard({
         </div>
       )}
 
+      {isFlexy && <div className="flow-status" style={{ marginBottom: 14 }}><strong>{subscription.tripsRemaining ?? 0} of {subscription.tripAllowance ?? 0} trips left</strong><p style={{ marginTop: 5 }}>One pickup to one destination uses one trip. Choose each time and route when needed.</p>{isActive && <Link href="/customer/flexy" className="flow-primary" style={{ display: 'inline-flex', marginTop: 12 }}>Schedule a ride</Link>}</div>}
+      {isShuttlePass && <div className="flow-status" style={{ marginBottom: 14 }}><strong>Unlimited shuttle rides for 30 days</strong><p style={{ marginTop: 5 }}>Reserve a seat and show your QR ticket when boarding.</p>{isActive && <Link href="/customer/shuttle" className="flow-primary" style={{ display: 'inline-flex', marginTop: 12 }}>Book a shuttle seat</Link>}</div>}
+
+      {isActive && !isFlexy && ['WEEKDAYS', 'HYBRID'].includes(subscription.subscriptionType || '') && <div className="flow-status" style={{ marginBottom: 14 }}><strong>Change tomorrow’s timing · {tomorrowDate}</strong><p style={{ margin: '6px 0 10px' }}>Edit before midnight for the next service day.</p><div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}><label>Pickup<input className="flow-input" type="time" value={tomorrowPickup} onChange={(event) => setTomorrowPickup(event.target.value)} /></label><label>Return preference<input className="flow-input" type="time" value={tomorrowReturn} onChange={(event) => setTomorrowReturn(event.target.value)} /></label></div><button className="flow-secondary" style={{ marginTop: 10 }} disabled={timingBusy} onClick={saveTomorrowTiming}>{timingBusy ? 'Saving…' : 'Save next-day timing'}</button>{timingStatus && <p role="status" style={{ marginTop: 8 }}>{timingStatus}</p>}</div>}
+
       {subscription.planId?.price && (
         <p style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A', marginBottom: '12px' }}>
-          ₹{subscription.planId.price}/month
+          ₹{(isFlexy || isShuttlePass) ? subscription.payment?.amount || subscription.planId.price : subscription.planId.price}/month
         </p>
       )}
 

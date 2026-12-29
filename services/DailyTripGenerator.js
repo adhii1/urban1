@@ -51,16 +51,31 @@ function normalizePickupTime(value) {
   return `${hours.padStart(2, '0')}:${minutes}`;
 }
 
+function pickupTimeForDate(subscription, serviceDate) {
+  const date = new Date(serviceDate);
+  const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const override = (subscription.scheduleOverrides || []).find((entry) => entry.date === key);
+  return normalizePickupTime(override?.pickupTime || subscription.pickupTime);
+}
+
+function returnTimeForDate(subscription, serviceDate) {
+  const date = new Date(serviceDate);
+  const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const override = (subscription.scheduleOverrides || []).find((entry) => entry.date === key);
+  return override?.returnPickupTime || subscription.returnPickupTime
+    ? normalizePickupTime(override?.returnPickupTime || subscription.returnPickupTime) : null;
+}
+
 /**
  * Build a Trip passenger manifest entry from a subscription (snapshot of the
  * customer's pickup/drop + a fresh per-passenger OTP, per PDF section 15).
  */
-function buildPassengerEntry(sub) {
+function buildPassengerEntry(sub, direction = 'OUTBOUND') {
   return {
     customerId: sub.customerId?._id || sub.customerId,
     subscriptionId: sub._id,
-    pickupLocation: sub.pickupLocation,
-    dropLocation: sub.dropLocation,
+    pickupLocation: direction === 'RETURN' ? sub.dropLocation : sub.pickupLocation,
+    dropLocation: direction === 'RETURN' ? sub.pickupLocation : sub.dropLocation,
     otp: { code: generateRideOtp(), verified: false },
     status: 'ASSIGNED',
   };
@@ -171,12 +186,18 @@ async function generateTripsForDate(serviceDate) {
   for (const sub of subscriptions) {
     const driverId = sub.assignedDriverId?._id?.toString();
     if (!driverId) continue;
-    const pickupTime = normalizePickupTime(sub.pickupTime);
-    const slotKey = `${driverId}|${pickupTime}`;
-    if (!slotGroups.has(slotKey)) {
-      slotGroups.set(slotKey, { driver: sub.assignedDriverId, pickupTime, subscriptions: [] });
+    const slots = [{ pickupTime: pickupTimeForDate(sub, normalized), direction: 'OUTBOUND' }];
+    const returnTime = returnTimeForDate(sub, normalized);
+    if (returnTime) slots.push({ pickupTime: returnTime, direction: 'RETURN' });
+    for (const slot of slots) {
+      const slotKey = `${driverId}|${slot.pickupTime}`;
+      if (!slotGroups.has(slotKey)) {
+        slotGroups.set(slotKey, { driver: sub.assignedDriverId, pickupTime: slot.pickupTime, direction: slot.direction, subscriptions: [] });
+      }
+      const group = slotGroups.get(slotKey);
+      if (group.direction !== slot.direction) group.direction = 'MIXED';
+      group.subscriptions.push({ sub, direction: slot.direction });
     }
-    slotGroups.get(slotKey).subscriptions.push(sub);
   }
 
   let createdTrips = 0;
@@ -184,7 +205,7 @@ async function generateTripsForDate(serviceDate) {
   let mergedPassengers = 0;
 
   for (const group of slotGroups.values()) {
-    const { driver, pickupTime, subscriptions: driverSubs } = group;
+    const { driver, pickupTime, direction, subscriptions: driverSubs } = group;
     const driverId = driver._id.toString();
     // Capacity is per trip, so a 4-seater can serve four riders at 08:00 and
     // four different riders at 18:00.
@@ -197,7 +218,7 @@ async function generateTripsForDate(serviceDate) {
 
     if (!trip) {
       // No trip yet — create one with all assigned passengers (capacity-limited).
-      const passengers = driverSubs.map(buildPassengerEntry).slice(0, capacity);
+      const passengers = driverSubs.map((entry) => buildPassengerEntry(entry.sub, entry.direction)).slice(0, capacity);
       const orderedPassengers = optimizePickupOrder(driverCoords, passengers);
       const navigationUrl = buildNavigationUrl(driverCoords, orderedPassengers, orderedPassengers[0]?.dropLocation?.coordinates);
 
@@ -207,6 +228,7 @@ async function generateTripsForDate(serviceDate) {
           areaId: driver.areaId,
           serviceDate: normalized,
           pickupTime,
+          journeyDirection: direction,
           status: 'SCHEDULED',
           assignmentStatus: 'PENDING',
           passengers: orderedPassengers,
@@ -244,7 +266,7 @@ async function generateTripsForDate(serviceDate) {
         .map((p) => p.subscriptionId.toString())
     );
     let changed = false;
-    for (const sub of driverSubs) {
+    for (const { sub, direction: entryDirection } of driverSubs) {
       if (present.has(sub._id.toString())) continue;
       if (trip.passengers.length >= capacity) {
         logger.warn('[DailyTripGenerator] Driver at capacity; passenger not merged', {
@@ -255,12 +277,13 @@ async function generateTripsForDate(serviceDate) {
         });
         break;
       }
-      trip.passengers.push(buildPassengerEntry(sub));
+      trip.passengers.push(buildPassengerEntry(sub, entryDirection));
       present.add(sub._id.toString());
       changed = true;
       mergedPassengers++;
     }
     if (changed) {
+      if (trip.journeyDirection && trip.journeyDirection !== direction) trip.journeyDirection = 'MIXED';
       trip.passengers = optimizePickupOrder(driverCoords, trip.passengers);
       trip.navigationUrl = buildNavigationUrl(driverCoords, trip.passengers, trip.passengers[0]?.dropLocation?.coordinates);
       await trip.save();
@@ -299,13 +322,14 @@ async function generateTripsForDate(serviceDate) {
  * The trip is identified by driver + date + pickup time, so a customer's 08:00
  * and 18:00 subscriptions land on two separate trips even with the same driver.
  */
-async function ensureSubscriptionOnTrip(subscription, driver, serviceDate) {
+async function ensureSubscriptionOnTrip(subscription, driver, serviceDate, direction = 'OUTBOUND') {
   const normalized = new Date(serviceDate);
   normalized.setHours(0, 0, 0, 0);
-  const pickupTime = normalizePickupTime(subscription.pickupTime);
+  const pickupTime = direction === 'RETURN' ? returnTimeForDate(subscription, normalized) : pickupTimeForDate(subscription, normalized);
+  if (!pickupTime) return { created: 0, merged: 0 };
   const capacity = driver.vehicleCapacity || 4;
   const driverCoords = driver.currentLocation?.coordinates || [0, 0];
-  const entry = buildPassengerEntry(subscription);
+  const entry = buildPassengerEntry(subscription, direction);
 
   let trip = await Trip.findOne({ driverId: driver._id, serviceDate: normalized, pickupTime });
 
@@ -317,6 +341,7 @@ async function ensureSubscriptionOnTrip(subscription, driver, serviceDate) {
         areaId: driver.areaId,
         serviceDate: normalized,
         pickupTime,
+        journeyDirection: direction,
         status: 'SCHEDULED',
         assignmentStatus: 'PENDING',
         passengers: ordered,
@@ -343,6 +368,7 @@ async function ensureSubscriptionOnTrip(subscription, driver, serviceDate) {
   );
   if (!updated) return { created: 0, merged: 0 }; // already present or no longer schedulable
 
+  if (updated.journeyDirection && updated.journeyDirection !== direction) updated.journeyDirection = 'MIXED';
   updated.passengers = optimizePickupOrder(driverCoords, updated.passengers);
   updated.navigationUrl = buildNavigationUrl(driverCoords, updated.passengers, updated.passengers[0]?.dropLocation?.coordinates);
   await updated.save();
@@ -379,9 +405,11 @@ async function regenerateForSubscription(subscriptionId, { days = 14 } = {}) {
     date.setHours(0, 0, 0, 0);
     if (date > end) break;
     if (!subscription.scheduleDays?.includes(date.getDay())) continue;
-    const res = await ensureSubscriptionOnTrip(subscription, driver, date);
-    created += res.created;
-    merged += res.merged;
+    for (const direction of ['OUTBOUND', 'RETURN']) {
+      const res = await ensureSubscriptionOnTrip(subscription, driver, date, direction);
+      created += res.created;
+      merged += res.merged;
+    }
   }
   logger.info('[DailyTripGenerator] Regenerated trips for subscription', {
     subscriptionId: subscription._id,

@@ -9,9 +9,10 @@ interface LeafletMapProps {
   lng: number;
   onMapClick: (lat: number, lng: number) => void;
   markerColor?: string;
+  markerVisible?: boolean;
 }
 
-export default function LeafletMap({ lat, lng, onMapClick, markerColor = '#16C15D' }: LeafletMapProps) {
+export default function LeafletMap({ lat, lng, onMapClick, markerColor = '#0e7957', markerVisible = true }: LeafletMapProps) {
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -39,7 +40,7 @@ export default function LeafletMap({ lat, lng, onMapClick, markerColor = '#16C15
       iconAnchor: [12, 12],
     });
 
-    const marker = L.marker([lat, lng], { icon }).addTo(map);
+    const marker = L.marker([lat, lng], { icon, opacity: markerVisible ? 1 : 0 }).addTo(map);
     markerRef.current = marker;
 
     // Handle click
@@ -62,6 +63,8 @@ export default function LeafletMap({ lat, lng, onMapClick, markerColor = '#16C15
     mapRef.current.setView([lat, lng], mapRef.current.getZoom());
     markerRef.current.setLatLng([lat, lng]);
   }, [lat, lng]);
+
+  useEffect(() => { markerRef.current?.setOpacity(markerVisible ? 1 : 0); }, [markerVisible]);
 
   return (
     <div ref={containerRef} style={{ width: '100%', height: '100%', minHeight: '280px' }} />

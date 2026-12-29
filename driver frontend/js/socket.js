@@ -95,6 +95,8 @@ class SocketBroker {
         this.socket.on('ride:accept:error', (data) => this.triggerEvent('ride:accept:error', data));
         this.socket.on('ride:reject:ack', (data) => this.triggerEvent('ride:reject:ack', data));
         this.socket.on('ride:reject:error', (data) => this.triggerEvent('ride:reject:error', data));
+        this.socket.on('ride:arrive:ack', (data) => this.triggerEvent('ride:arrive:ack', data));
+        this.socket.on('ride:arrive:error', (data) => this.triggerEvent('ride:arrive:error', data));
         this.socket.on('ride:verify-otp:ack', (data) => this.triggerEvent('ride:verify-otp:ack', data));
         this.socket.on('ride:verify-otp:error', (data) => this.triggerEvent('ride:verify-otp:error', data));
         this.socket.on('ride:complete:ack', (data) => this.triggerEvent('ride:complete:ack', data));
@@ -171,7 +173,7 @@ class SocketBroker {
 
     emit(event, data) {
         if (this.socket && this.connected) {
-            console.log(`📤 [Socket] Emitted to Server [${event}]:`, data);
+            console.log(`📤 [Socket] Emitted to Server [${event}]`);
             this.socket.emit(event, data);
         } else {
             console.warn("⚠️ [Socket] Cannot emit, socket not connected.");

@@ -1,10 +1,19 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
+import { CommutePickupOtp } from '@/components/customer/PickupOtp';
 import RouteMap from '@/components/shared/RouteMap';
 import { type StopLike } from '@/lib/geo';
-import { MapPin, User, Clock, ArrowLeft, Bus, Loader, ChevronLeft, ChevronRight, AlertCircle } from 'lucide-react';
+import { MapPin, User, Clock, ArrowLeft, Bus, Ticket, Loader, ChevronLeft, ChevronRight, AlertCircle, Navigation, ArrowRight } from 'lucide-react';
 import { useCustomerTrips, useCustomerTrip } from '@/lib/hooks/useCustomerQueries';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api/client';
+import { useCustomerStore } from '@/stores/customerStore';
+import { Car } from 'lucide-react';
+import { useToastStore } from '@/stores/toastStore';
+
+type CabRide = { _id: string; status: string; pickupIntent?: string; scheduledPickupAt?: string; requestedAt?: string; pickupLocation?: { address?: string }; dropLocation?: { address?: string }; fare?: { estimated?: number; final?: number; details?: { rideClassName?: string } } };
 
 const STATUS_COLORS: Record<string, { bg: string; color: string }> = {
   SCHEDULED: { bg: '#DBEAFE', color: '#2563EB' },
@@ -26,6 +35,16 @@ export default function CustomerMyTripsPage() {
   const [filter, setFilter] = useState('all');
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [cabPage, setCabPage] = useState(1);
+  const [cancellingCabId, setCancellingCabId] = useState<string | null>(null);
+  const isLoggedIn = useCustomerStore((state) => state.isLoggedIn);
+  const addToast = useToastStore((state) => state.addToast);
+  const { data: cabData, isLoading: cabLoading, isError: cabError, refetch: refetchCab } = useQuery({
+    queryKey: ['customer', 'cab-rides', cabPage],
+    queryFn: () => api.get<CabRide[]>(`/rides/my?page=${cabPage}&limit=${PAGE_SIZE}`),
+    enabled: isLoggedIn,
+    staleTime: 30_000,
+  });
 
   const { data: tripsData, isLoading, isError, error } = useCustomerTrips(page, PAGE_SIZE);
   const { data: selectedTrip, isLoading: tripLoading } = useCustomerTrip(selectedTripId || '');
@@ -39,6 +58,14 @@ export default function CustomerMyTripsPage() {
       : filter === 'upcoming'
         ? trips.filter((t) => t.status === 'SCHEDULED' || t.status === 'IN_PROGRESS')
         : trips.filter((t) => t.status === filter.toUpperCase());
+  const cabRides = (cabData?.data || []).filter((ride) => filter === 'all'
+    || (filter === 'upcoming' ? ['SCHEDULED', 'PENDING', 'ACCEPTED', 'DRIVER_ARRIVING', 'IN_PROGRESS'].includes(ride.status) : ride.status === 'COMPLETED'));
+  const cancelCab = async (id: string) => {
+    setCancellingCabId(id);
+    try { await api.patch(`/rides/${id}/cancel`, { reason: 'Customer cancelled scheduled ride' }); await refetchCab(); addToast('Scheduled ride cancelled.', 'success'); }
+    catch (error) { addToast(error instanceof Error ? error.message : 'Could not cancel this ride.', 'error'); }
+    finally { setCancellingCabId(null); }
+  };
 
   if (selectedTripId && selectedTrip) {
     const route = selectedTrip.routeId || {};
@@ -51,20 +78,20 @@ export default function CustomerMyTripsPage() {
     const tripStatus = STATUS_COLORS[selectedTrip.status || 'COMPLETED'] || STATUS_COLORS.COMPLETED;
 
     return (
-      <div>
+      <div className="customer-secondary-page trip-detail-page">
         <button
           onClick={() => setSelectedTripId(null)}
           style={{
-            background: 'none', border: 'none', color: '#16C15D', fontWeight: 600,
+            background: 'none', border: 'none', color: '#14845b', fontWeight: 600,
             fontSize: '13px', cursor: 'pointer', marginBottom: '12px',
             display: 'inline-flex', alignItems: 'center', gap: '6px',
           }}
         >
           <ArrowLeft size={14} /> Back to trips
         </button>
-        <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', marginBottom: '16px' }}>Trip Details</h2>
+        <h1 style={{ fontSize: '27px', fontWeight: 700, color: '#142d34', marginBottom: '16px', letterSpacing: '-.04em' }}>Trip details</h1>
 
-        <div style={{ background: '#FFF', borderRadius: '14px', padding: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.05)', marginBottom: '12px' }}>
+        <div style={{ background: '#FFF', border: '1px solid #e1e7e9', borderRadius: '14px', padding: '20px', marginBottom: '12px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
             <span style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>{route.name || 'Trip'}</span>
             <span style={{ padding: '4px 12px', borderRadius: '12px', fontSize: '10px', fontWeight: 600, background: tripStatus.bg, color: tripStatus.color }}>
@@ -77,14 +104,14 @@ export default function CustomerMyTripsPage() {
               <MapPin size={14} color="#16C15D" />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: '10px', color: '#64748B' }}>Pickup</div>
-                <div style={{ fontSize: '13px', fontWeight: 600, color: '#0F172A' }}>{myEntry?.pickupStop?.stopName || '—'}</div>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: '#0F172A' }}>{myEntry?.pickupStop?.stopName || myEntry?.pickupLocation?.address || selectedTrip.pickupLocation?.address || route.startLocation || 'Pickup details pending'}</div>
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px', background: '#EFF6FF', borderRadius: '10px' }}>
               <MapPin size={14} color="#3B82F6" />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: '10px', color: '#64748B' }}>Drop</div>
-                <div style={{ fontSize: '13px', fontWeight: 600, color: '#0F172A' }}>{myEntry?.dropStop?.stopName || '—'}</div>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: '#0F172A' }}>{myEntry?.dropStop?.stopName || myEntry?.dropLocation?.address || selectedTrip.dropLocation?.address || route.endLocation || 'Drop details pending'}</div>
               </div>
             </div>
             {manifestStatus && (
@@ -94,7 +121,9 @@ export default function CustomerMyTripsPage() {
             )}
           </div>
 
-          <div style={{ marginBottom: '12px' }}>
+          <CommutePickupOtp trip={selectedTrip} />
+
+          <div style={{ marginBlock: '12px' }}>
             <RouteMap stops={stops} accentPickupSequence={pickupSequence} accentDropSequence={dropSequence} height={220} />
           </div>
 
@@ -161,96 +190,39 @@ export default function CustomerMyTripsPage() {
   }
 
   return (
-    <div>
-      <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', marginBottom: '16px' }}>My Trips</h2>
-
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', overflowX: 'auto' }}>
-        {['all', 'upcoming', 'completed'].map((f) => (
-          <button
-            key={f}
-            onClick={() => { setFilter(f); setPage(1); }}
-            style={{
-              padding: '8px 16px', borderRadius: '20px', border: 'none',
-              background: filter === f ? '#16C15D' : '#F1F5F9',
-              color: filter === f ? '#FFF' : '#64748B',
-              fontSize: '12px', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap',
-            }}
-          >
-            {f.charAt(0).toUpperCase() + f.slice(1)}
-          </button>
-        ))}
+    <div className="customer-secondary-page trips-page">
+      <div className="trips-heading"><span className="home-section-kicker">YOUR JOURNEYS</span><h1>My Mobility</h1><p>Find your upcoming rides, passes and shuttle tickets.</p></div>
+      <div className="trips-shortcuts"><Link href="/customer/shuttle/tickets"><Ticket size={19} /><span><strong>Shuttle tickets</strong><small>Seats and boarding QR</small></span><ChevronRight size={17} /></Link><Link href="/customer/subscription"><Bus size={19} /><span><strong>Commuto passes</strong><small>Your active commute</small></span><ChevronRight size={17} /></Link></div>
+      <div className="trips-filter" role="tablist" aria-label="Filter trips">
+        {['all', 'upcoming', 'completed'].map((item) => <button key={item} role="tab" aria-selected={filter === item} className={filter === item ? 'active' : ''} onClick={() => { setFilter(item); setPage(1); setCabPage(1); }}>{item.charAt(0).toUpperCase() + item.slice(1)}</button>)}
       </div>
-
-      {isLoading ? (
-        <div style={{ display: 'flex', justifyContent: 'center', padding: '40px 0' }}>
-          <Loader size={24} color="#16C15D" />
-        </div>
-      ) : isError ? (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '32px', color: '#EF4444', fontSize: '12px' }}>
-          <AlertCircle size={14} /> {(error as any)?.message || 'Failed to load trips'}
-        </div>
-      ) : filteredTrips.length === 0 ? (
-        <p style={{ textAlign: 'center', padding: '32px', color: '#64748B', fontSize: '12px' }}>No trips found.</p>
-      ) : (
-        <>
-          {filteredTrips.map((trip, i) => {
-            const sc = STATUS_COLORS[trip.status || 'COMPLETED'] || STATUS_COLORS.COMPLETED;
-            const pickupName = trip.myEntry?.pickupStop?.stopName;
-            const dropName = trip.myEntry?.dropStop?.stopName;
-            return (
-              <div
-                key={trip._id || i}
-                onClick={() => setSelectedTripId(trip._id)}
-                style={{
-                  background: '#FFF', borderRadius: '14px', padding: '16px',
-                  boxShadow: '0 1px 4px rgba(0,0,0,0.05)', marginBottom: '12px',
-                  cursor: 'pointer', border: '1px solid transparent',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <span style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    <Bus size={14} color="#16C15D" />
-                    {trip.routeId?.name || 'Trip'}
-                  </span>
-                  <span style={{ padding: '3px 10px', borderRadius: '12px', fontSize: '10px', fontWeight: 600, background: sc.bg, color: sc.color }}>
-                    {trip.status}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#374151' }}>
-                    <MapPin size={12} color="#16C15D" /> {pickupName || '—'}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#374151' }}>
-                    <MapPin size={12} color="#EF4444" /> {dropName || '—'}
-                  </div>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '10px', fontSize: '11px', color: '#64748B' }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <Clock size={12} />
-                    {trip.tripDate ? new Date(trip.tripDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '—'}
-                  </span>
-                  {trip.driverId && (
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <User size={12} />
-                      {trip.driverId.name}
-                    </span>
-                  )}
-                </div>
-                {trip.fare && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '8px', paddingTop: '8px', borderTop: '1px solid #F1F5F9', fontSize: '11px' }}>
-                    <span style={{ color: '#64748B' }}>
-                      {trip.fare.details?.distanceKm && `${trip.fare.details.distanceKm} km`}
-                      {trip.fare.details?.durationMinutes && ` · ${trip.fare.details.durationMinutes} min`}
-                    </span>
-                    <span style={{ fontWeight: 600, color: trip.fare.final ? '#16C15D' : '#0F172A' }}>
-                      ₹{trip.fare.final || trip.fare.estimated}
-                    </span>
-                  </div>
-                )}
-              </div>
-            );
+      <section aria-label="Cab rides" style={{ marginTop: 20 }}><h2 style={{ fontSize: 19, marginBottom: 12 }}>Cab rides</h2>
+        {cabLoading ? <p className="trips-empty">Loading cab rides…</p> : cabError ? <p className="trips-empty">Could not load cab rides.</p> : cabRides.length === 0 ? <p className="trips-empty">No cab rides in this view. <Link href="/customer/book-ride">Book a cab</Link></p> : <div className="trips-list">{cabRides.map((ride) => <div className="trip-row" key={ride._id}>
+          <span className="trip-row-top"><strong><Car size={17} /> Cab service{ride.fare?.details?.rideClassName ? ` · ${ride.fare.details.rideClassName}` : ''}</strong><span className={`trip-status ${ride.status.toLowerCase()}`}>{ride.status.replaceAll('_', ' ')}</span></span>
+          <span className="trip-route"><span className="trip-route-dot pickup" /><span>{ride.pickupLocation?.address || 'Pickup'}</span></span>
+          <span className="trip-route"><span className="trip-route-dot drop" /><span>{ride.dropLocation?.address || 'Destination'}</span></span>
+          <span className="trip-row-bottom"><span><Clock size={14} /> {new Date(ride.scheduledPickupAt || ride.requestedAt || 0).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</span><span>{ride.fare?.final != null ? `₹${ride.fare.final} final` : ride.fare?.estimated != null ? `₹${ride.fare.estimated} estimate` : ''}</span></span>
+          <Link href={`/customer/cab-rides/${ride._id}`} className="flow-inline-link" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 9 }}>View ride details</Link>
+          {['PENDING', 'ACCEPTED', 'DRIVER_ARRIVING', 'IN_PROGRESS'].includes(ride.status) && <Link href={`/customer/track/${ride._id}`} className="trip-track-link"><Navigation size={15} /> Track live <ArrowRight size={15} /></Link>}
+          {ride.status === 'SCHEDULED' && <button type="button" className="flow-secondary" style={{ marginTop: 10, minHeight: 36 }} disabled={cancellingCabId === ride._id} onClick={() => cancelCab(ride._id)}>{cancellingCabId === ride._id ? 'Cancelling…' : 'Cancel scheduled ride'}</button>}
+        </div>)}</div>}
+        {cabData?.meta && cabData.meta.totalPages > 1 && <div className="flow-actions"><button type="button" className="flow-secondary" disabled={cabPage <= 1} onClick={() => setCabPage((value) => value - 1)}>Previous</button><span style={{ alignSelf: 'center' }}>Page {cabPage} of {cabData.meta.totalPages}</span><button type="button" className="flow-secondary" disabled={cabPage >= cabData.meta.totalPages} onClick={() => setCabPage((value) => value + 1)}>Next</button></div>}
+      </section>
+      <h2 style={{ fontSize: 19, margin: '28px 0 12px' }}>Commuto journeys</h2>
+      {isLoading ? <p className="trips-empty">Loading journeys…</p> : isError ? <p className="trips-empty"><AlertCircle size={16} /> {error instanceof Error ? error.message : 'Could not load journeys.'}</p> : filteredTrips.length === 0 ? <p className="trips-empty">No journeys in this view yet.</p> : <>
+        <div className="trips-list">
+          {filteredTrips.map((trip, index) => {
+            const date = trip.tripDate || trip.serviceDate;
+            const pickupName = trip.myEntry?.pickupStop?.stopName || trip.myEntry?.pickupLocation?.address || trip.pickupLocation?.address || trip.routeId?.startLocation || trip.pickup || 'Pickup details pending';
+            const dropName = trip.myEntry?.dropStop?.stopName || trip.myEntry?.dropLocation?.address || trip.dropLocation?.address || trip.routeId?.endLocation || trip.drop || 'Drop details pending';
+            return <button type="button" className="trip-row" key={trip._id || index} onClick={() => setSelectedTripId(trip._id)}>
+              <span className="trip-row-top"><strong><Bus size={17} /> {trip.routeId?.name || trip.routeName || 'Office commute'}</strong><span className={`trip-status ${trip.status?.toLowerCase() || 'scheduled'}`}>{trip.status?.replaceAll('_', ' ') || 'Scheduled'}</span></span>
+              <span className="trip-route"><span className="trip-route-dot pickup" /><span>{pickupName}</span></span>
+              <span className="trip-route"><span className="trip-route-dot drop" /><span>{dropName}</span></span>
+              <span className="trip-row-bottom"><span><Clock size={14} /> {date ? new Date(date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Date pending'}</span>{trip.driverId?.name && <span><User size={14} /> {trip.driverId.name}</span>}</span>
+            </button>;
           })}
-
+        </div>
           {/* Pagination */}
           {meta && meta.totalPages > 1 && (
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '12px', padding: '16px 0' }}>
@@ -259,7 +231,7 @@ export default function CustomerMyTripsPage() {
                 disabled={page <= 1}
                 style={{
                   display: 'flex', alignItems: 'center', gap: '4px', padding: '8px 14px',
-                  background: page <= 1 ? '#F1F5F9' : '#16C15D', color: page <= 1 ? '#94A3B8' : '#FFF',
+                  background: page <= 1 ? '#F1F5F9' : '#14845b', color: page <= 1 ? '#94A3B8' : '#FFF',
                   border: 'none', borderRadius: '10px', fontSize: '12px', fontWeight: 600,
                   cursor: page <= 1 ? 'not-allowed' : 'pointer',
                 }}
@@ -274,7 +246,7 @@ export default function CustomerMyTripsPage() {
                 disabled={page >= meta.totalPages}
                 style={{
                   display: 'flex', alignItems: 'center', gap: '4px', padding: '8px 14px',
-                  background: page >= meta.totalPages ? '#F1F5F9' : '#16C15D',
+                  background: page >= meta.totalPages ? '#F1F5F9' : '#14845b',
                   color: page >= meta.totalPages ? '#94A3B8' : '#FFF',
                   border: 'none', borderRadius: '10px', fontSize: '12px', fontWeight: 600,
                   cursor: page >= meta.totalPages ? 'not-allowed' : 'pointer',
@@ -284,8 +256,7 @@ export default function CustomerMyTripsPage() {
               </button>
             </div>
           )}
-        </>
-      )}
+        </>}
     </div>
   );
 }

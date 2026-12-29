@@ -5,6 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { apiFetch } from '@/lib/api/adminApi';
+import { API_BASE_URL } from '@/lib/apiBase';
 import {
   LayoutDashboard, MapPin, Users, UserCheck, Route, CreditCard,
   PieChart, Settings, User, LogOut, Menu, Bell, Search, Sun, Moon, LayoutGrid,
@@ -113,7 +114,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
   const handleLogout = async () => {
     try {
-      await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}/auth/logout`, {
+      await fetch(`${API_BASE_URL}/auth/logout`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },

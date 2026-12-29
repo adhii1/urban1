@@ -3,83 +3,134 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
-    const canvas = document.getElementById('customerMapCanvas');
+    const mapElement = document.getElementById('customerMapCanvas');
     const btnSos = document.getElementById('btn-sos-floating');
     const btnChat = document.getElementById('btn-chat-driver');
     const btnShare = document.getElementById('btnShareTrip');
     const btnCancel = document.getElementById('btnCancelRide');
 
-    if (canvas) {
-        const ctx = canvas.getContext('2d');
-        function resizeCanvas() {
-            canvas.width = canvas.parentElement.clientWidth;
-            canvas.height = canvas.parentElement.clientHeight;
-        }
-        resizeCanvas();
-        window.addEventListener('resize', resizeCanvas);
+    // Real OpenStreetMap + OSRM road route. The canvas preview was only an
+    // animation and never represented the driver's actual position.
+    let liveMap = null;
+    let driverMarker = null;
+    let tripLayer = null;
+    let driverLayer = null;
+    const routeKeys = {};
+    let latestDriverPosition = null;
+    const staticMarkers = [];
 
-        let progress = 0.2;
-
-        function drawMap() {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-            // Draw Background terrain
-            ctx.fillStyle = '#0F172A';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            // Draw Grid Roads
-            ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-            ctx.lineWidth = 1.5;
-            for (let x = 0; x < canvas.width; x += 60) {
-                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
-            }
-            for (let y = 0; y < canvas.height; y += 60) {
-                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
-            }
-
-            // Draw Route Polyline (Green glowing path)
-            const p1 = { x: 80, y: canvas.height - 100 };
-            const p2 = { x: canvas.width / 2, y: canvas.height / 2 };
-            const p3 = { x: canvas.width - 80, y: 100 };
-
-            ctx.shadowColor = '#16C15D';
-            ctx.shadowBlur = 10;
-            ctx.strokeStyle = '#16C15D';
-            ctx.lineWidth = 5;
-            ctx.beginPath();
-            ctx.moveTo(p1.x, p1.y);
-            ctx.quadraticCurveTo(p2.x, p2.y, p3.x, p3.y);
-            ctx.stroke();
-            ctx.shadowBlur = 0;
-
-            // Pickup Node (Green)
-            ctx.fillStyle = '#22C55E';
-            ctx.beginPath(); ctx.arc(p1.x, p1.y, 8, 0, Math.PI * 2); ctx.fill();
-
-            // Destination Node (Red)
-            ctx.fillStyle = '#EF4444';
-            ctx.beginPath(); ctx.arc(p3.x, p3.y, 8, 0, Math.PI * 2); ctx.fill();
-
-            // Animated Vehicle Marker along curve
-            const t = progress;
-            const curX = (1 - t) * (1 - t) * p1.x + 2 * (1 - t) * t * p2.x + t * t * p3.x;
-            const curY = (1 - t) * (1 - t) * p1.y + 2 * (1 - t) * t * p2.y + t * t * p3.y;
-
-            ctx.fillStyle = '#3B82F6';
-            ctx.shadowColor = '#3B82F6';
-            ctx.shadowBlur = 15;
-            ctx.beginPath(); ctx.arc(curX, curY, 12, 0, Math.PI * 2); ctx.fill();
-            ctx.shadowBlur = 0;
-
-            progress += 0.001;
-            if (progress > 0.95) progress = 0.1;
-
-            requestAnimationFrame(drawMap);
-        }
-
-        drawMap();
+    function markerIcon(color, label, square) {
+        return L.divIcon({
+            className: '',
+            html: `<span style="display:grid;place-items:center;width:30px;height:30px;border-radius:${square ? 7 : 15}px;background:${color};border:3px solid #fff;box-shadow:0 2px 9px rgba(0,0,0,.28);color:#fff;font:800 12px system-ui">${label}</span>`,
+            iconSize: [30, 30],
+            iconAnchor: [15, 15],
+        });
     }
 
+    function driverIcon() {
+        return L.divIcon({
+            className: '',
+            html: '<span style="display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#111;border:3px solid #fff;box-shadow:0 3px 14px rgba(0,0,0,.35);color:#fff;font-size:19px">◆</span>',
+            iconSize: [40, 40],
+            iconAnchor: [20, 20],
+        });
+    }
+
+    function initLiveMap() {
+        if (!mapElement || typeof L === 'undefined') return;
+        liveMap = L.map(mapElement, { zoomControl: true, attributionControl: true }).setView([12.9716, 77.5946], 12);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap contributors',
+            maxZoom: 19,
+        }).addTo(liveMap);
+        setTimeout(() => liveMap.invalidateSize(), 120);
+    }
+
+    function drawRoute(points, color, weight, kind) {
+        if (!liveMap || points.length < 2) return;
+        const key = JSON.stringify(points);
+        if (routeKeys[kind] === key) return;
+        routeKeys[kind] = key;
+        const isDriverRoute = kind === 'driver';
+        const remove = () => {
+            const layer = isDriverRoute ? driverLayer : tripLayer;
+            if (layer) liveMap.removeLayer(layer);
+        };
+        const draw = (latlngs, options) => {
+            remove();
+            const layer = L.polyline(latlngs, options).addTo(liveMap);
+            if (isDriverRoute) driverLayer = layer; else tripLayer = layer;
+        };
+        draw(points.map(([lng, lat]) => [lat, lng]), { color, weight, opacity: 0.55, dashArray: isDriverRoute ? undefined : '8, 8' });
+        const coordinates = points.map(([lng, lat]) => `${lng},${lat}`).join(';');
+        fetch(`https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson`)
+            .then((response) => response.ok ? response.json() : null)
+            .then((payload) => {
+                const geometry = payload?.routes?.[0]?.geometry?.coordinates;
+                if (!geometry || !liveMap) return;
+                draw(geometry.map(([lng, lat]) => [lat, lng]), { color, weight, opacity: 0.85 });
+            })
+            .catch(() => { /* straight line remains */ });
+    }
+
+    function renderLiveMap(ride) {
+        if (!liveMap || !ride) return;
+        staticMarkers.forEach((marker) => liveMap.removeLayer(marker));
+        staticMarkers.length = 0;
+        const bounds = [];
+        const pickup = ride.pickupLocation?.coordinates;
+        const drop = ride.dropLocation?.coordinates;
+        const driver = latestDriverPosition || ride.acceptedDriverId?.currentLocation?.coordinates;
+        const inProgress = ride.status === 'IN_PROGRESS';
+
+        if (pickup?.length === 2) {
+            staticMarkers.push(L.marker([pickup[1], pickup[0]], { icon: markerIcon('#197a54', 'A') }).addTo(liveMap));
+            bounds.push([pickup[1], pickup[0]]);
+        }
+        if (drop?.length === 2) {
+            staticMarkers.push(L.marker([drop[1], drop[0]], { icon: markerIcon('#111', 'B', true) }).addTo(liveMap));
+            bounds.push([drop[1], drop[0]]);
+        }
+        if (driver?.length === 2) {
+            if (!driverMarker) driverMarker = L.marker([driver[1], driver[0]], { icon: driverIcon(), zIndexOffset: 1000 }).addTo(liveMap);
+            else driverMarker.setLatLng([driver[1], driver[0]]);
+            bounds.push([driver[1], driver[0]]);
+        }
+        if (pickup?.length === 2 && drop?.length === 2) drawRoute([pickup, drop], '#111', 3, 'trip');
+        if (driver?.length === 2 && (inProgress ? drop : pickup)?.length === 2) {
+            drawRoute([driver, inProgress ? drop : pickup], inProgress ? '#197a54' : '#111', 5, 'driver');
+        }
+        if (bounds.length > 1) liveMap.fitBounds(L.latLngBounds(bounds), { padding: [45, 45], maxZoom: 16 });
+        else if (bounds.length === 1) liveMap.setView(bounds[0], 15);
+    }
+
+    initLiveMap();
+
+    if (window.RIDE_SOCKET) {
+        RIDE_SOCKET.on('driver:location:update', (data) => {
+            if (!data?.coordinates || data.coordinates.length !== 2) return;
+            latestDriverPosition = data.coordinates;
+            if (activeRide) {
+                activeRide.acceptedDriverId = {
+                    ...(activeRide.acceptedDriverId || {}),
+                    currentLocation: { coordinates: data.coordinates },
+                };
+                renderLiveMap(activeRide);
+                const routeEl = document.getElementById('liveRouteText');
+                if (routeEl && data.etaMinutes) {
+                    routeEl.textContent = `${data.etaType === 'drop' ? 'Destination' : 'Pickup'} · about ${data.etaMinutes} min${data.distanceKm != null ? ` · ${data.distanceKm} km` : ''}`;
+                }
+            }
+        });
+        RIDE_SOCKET.on('ride:accepted', loadActiveRide);
+        RIDE_SOCKET.on('ride:driver-arriving', loadActiveRide);
+        RIDE_SOCKET.on('ride:driver-arrived', loadActiveRide);
+        RIDE_SOCKET.on('ride:started', loadActiveRide);
+        RIDE_SOCKET.on('ride:completed', loadActiveRide);
+        RIDE_SOCKET.on('ride:cancelled', loadActiveRide);
+        RIDE_SOCKET.connect();
+    }
     if (btnSos) {
         // Was firing a fake, unwired SOS that only logged to the console and
         // showed a canned toast — no dispatch center or emergency contact was
@@ -97,17 +148,25 @@ document.addEventListener('DOMContentLoaded', () => {
             if (typeof CUSTOMER_API === 'undefined') { fail('Emergency alert is unavailable right now.'); return; }
 
             try {
-                const subRes = await CUSTOMER_API.getSubscription();
-                const subscriptionId = subRes?.data?._id;
-                if (!subscriptionId) { fail('No active subscription found to attach this SOS alert to.'); return; }
-
-                const send = (coordinates) => CUSTOMER_API.triggerSos(subscriptionId, coordinates)
-                    .then((res) => {
-                        if (typeof UIComponents !== 'undefined') {
-                            UIComponents.showToast(`🚨 ${res.message || 'Emergency dispatch center alerted. Stand by.'}`, 'error', 6000);
-                        }
-                    })
-                    .catch((error) => fail(error.message || 'Could not send the SOS alert.'));
+                const send = (coordinates) => {
+                    const request = activeRide?._id
+                        ? CUSTOMER_API.request(`/rides/${activeRide._id}/sos`, {
+                            method: 'POST',
+                            body: JSON.stringify(coordinates ? { coordinates } : {}),
+                        })
+                        : CUSTOMER_API.getSubscription().then((subRes) => {
+                            const subscriptionId = subRes?.data?._id;
+                            if (!subscriptionId) throw new Error('No active ride or subscription found to attach this SOS alert to.');
+                            return CUSTOMER_API.triggerSos(subscriptionId, coordinates);
+                        });
+                    return request
+                        .then((res) => {
+                            if (typeof UIComponents !== 'undefined') {
+                                UIComponents.showToast(`🚨 ${res.message || 'Emergency dispatch center alerted. Stand by.'}`, 'error', 6000);
+                            }
+                        })
+                        .catch((error) => fail(error.message || 'Could not send the SOS alert.'));
+                };
 
                 if (typeof navigator !== 'undefined' && navigator.geolocation) {
                     navigator.geolocation.getCurrentPosition(
@@ -188,6 +247,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderRide(ride) {
         activeRide = ride;
+        renderLiveMap(ride);
 
         const statusEl = document.getElementById('liveStatusText');
         const routeEl = document.getElementById('liveRouteText');

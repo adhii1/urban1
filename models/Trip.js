@@ -156,6 +156,7 @@ const tripSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    journeyDirection: { type: String, enum: ['OUTBOUND', 'RETURN', 'MIXED'] },
 
     // Trip-level status (per PDF section 23)
     status: {

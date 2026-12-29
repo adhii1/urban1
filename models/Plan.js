@@ -29,6 +29,11 @@ const planSchema = new mongoose.Schema(
       type: Number,
       required: true,
     },
+    // Optional explicit monthly prices for Flexy one-way trip bundles.
+    flexyPrices: {
+      trips20: { type: Number, min: 1 },
+      trips30: { type: Number, min: 1 },
+    },
     pauseDaysAllowed: {
       type: Number,
       default: 0,

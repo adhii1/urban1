@@ -4,7 +4,7 @@ const fc = require('fast-check');
 const mongoose = require('mongoose');
 const db = require('./helpers/db');
 const RideRequest = require('../models/RideRequest');
-const { createFlexyRide, promoteDueFlexyRides, FLEXY_CODES } = require('../services/flexyService');
+const { createFlexyRide, promoteDueFlexyRides, FLEXY_CODES, SCHEDULED_DISPATCH_LEAD_MS, PENDING_RIDE_EXPIRY_MS } = require('../services/flexyService');
 const { runDueFlexyPromotion } = require('../jobs/promoteScheduledFlexyRides');
 
 const pickupLocation = { address: 'Pickup', type: 'Point', coordinates: [77.5946, 12.9716] };
@@ -30,9 +30,9 @@ test('Property 5: creation retains valid immediate or future scheduled pickup in
   }), { numRuns: 100 });
 });
 
-// Feature: torqq-four-model-handover, Property 6: Due Flexy promotion is idempotent
+// Feature: torqq-four-model-handover, Property 6: Scheduled promotion is idempotent
 // **Validates: Requirements 3.4, 3.5, 9.4**
-test('Property 6: processor promotes due scheduled rides once and preserves not-due rides', async () => {
+test('Property 6: processor promotes rides inside the pickup lead window once', async () => {
   const evaluationTime = new Date('2025-01-01T12:00:00.000Z');
   await fc.assert(fc.asyncProperty(fc.array(fc.integer({ min: -3600000, max: 3600000 }), { maxLength: 8 }), async (offsets) => {
     await RideRequest.deleteMany({});
@@ -40,13 +40,14 @@ test('Property 6: processor promotes due scheduled rides once and preserves not-
       customerId: customerId(), pickupLocation, dropLocation, pickupIntent: 'SCHEDULED', status: 'SCHEDULED',
       scheduledPickupAt: new Date(evaluationTime.getTime() + offset), customerName: `Passenger ${index}`,
     })));
-    const dueCount = offsets.filter((offset) => offset <= 0).length;
+    const dueCount = offsets.filter((offset) => offset <= SCHEDULED_DISPATCH_LEAD_MS).length;
     const firstRun = await promoteDueFlexyRides(evaluationTime);
     const secondRun = await promoteDueFlexyRides(evaluationTime);
     assert.equal(firstRun.promotedCount, dueCount);
     assert.equal(secondRun.promotedCount, 0);
     const persisted = await RideRequest.find({ _id: { $in: rides.map((ride) => ride._id) } }).lean();
-    for (const ride of persisted) assert.equal(ride.status, ride.scheduledPickupAt <= evaluationTime ? 'PENDING' : 'SCHEDULED');
+    const cutoff = new Date(evaluationTime.getTime() + SCHEDULED_DISPATCH_LEAD_MS);
+    for (const ride of persisted) assert.equal(ride.status, ride.scheduledPickupAt <= cutoff ? 'PENDING' : 'SCHEDULED');
   }), { numRuns: 100 });
 });
 
@@ -83,7 +84,7 @@ test('due-time job transitions due rides and is idempotent on repeated execution
   });
   const futureRide = await RideRequest.create({
     customerId: customerId(), pickupLocation, dropLocation, pickupIntent: 'SCHEDULED', status: 'SCHEDULED',
-    scheduledPickupAt: new Date(dueTime.getTime() + 1),
+    scheduledPickupAt: new Date(dueTime.getTime() + SCHEDULED_DISPATCH_LEAD_MS + 1),
   });
   const firstRun = await runDueFlexyPromotion(dueTime);
   const secondRun = await runDueFlexyPromotion(dueTime);
@@ -91,4 +92,17 @@ test('due-time job transitions due rides and is idempotent on repeated execution
   assert.equal(secondRun.promotedCount, 0);
   assert.equal((await RideRequest.findById(dueRide._id)).status, 'PENDING');
   assert.equal((await RideRequest.findById(futureRide._id)).status, 'SCHEDULED');
+});
+
+test('scheduled cab matching stays open through its planned pickup time', async () => {
+  const now = new Date('2025-01-01T12:00:00.000Z');
+  const pickupAt = new Date(now.getTime() + SCHEDULED_DISPATCH_LEAD_MS);
+  const ride = await RideRequest.create({
+    customerId: customerId(), pickupLocation, dropLocation, pickupIntent: 'SCHEDULED',
+    status: 'SCHEDULED', scheduledPickupAt: pickupAt,
+  });
+  await promoteDueFlexyRides(now);
+  const promoted = await RideRequest.findById(ride._id).lean();
+  assert.equal(promoted.status, 'PENDING');
+  assert.equal(promoted.expiresAt.getTime(), pickupAt.getTime() + PENDING_RIDE_EXPIRY_MS);
 });

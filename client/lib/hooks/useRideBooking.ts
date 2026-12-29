@@ -3,6 +3,7 @@ import { io, Socket } from 'socket.io-client';
 import { useCustomerStore } from '@/stores/customerStore';
 import { useToastStore } from '@/stores/toastStore';
 import { API_BASE_URL, SOCKET_URL } from '@/lib/apiBase';
+import { api } from '@/lib/api/client';
 
 const TOKEN_REFRESH_INTERVAL_MS = 10 * 60 * 1000; // 10 min (before 15-min JWT expiry)
 
@@ -24,6 +25,9 @@ export interface RideRequest {
   status: string;
   pickupIntent?: 'IMMEDIATE' | 'SCHEDULED';
   scheduledPickupAt?: string;
+  rideClass?: 'GO' | 'PREMIER' | 'XL';
+  arrivedAt?: string;
+  flexySubscriptionId?: string;
   pickupLocation: { address: string; coordinates: [number, number] };
   dropLocation: { address: string; coordinates: [number, number] };
   stops?: Array<{ address: string; coordinates: [number, number]; sequenceOrder: number }>;
@@ -33,6 +37,7 @@ export interface RideRequest {
     phone?: string;
     vehicleNumber: string;
     vehicleModel: string;
+    upiId?: string;
     currentLocation?: { coordinates: [number, number] };
   };
   otp?: { code: string };
@@ -83,6 +88,16 @@ export function useRideBooking() {
   useEffect(() => {
     if (!userId) return;
 
+    let cancelled = false;
+    api.get<RideRequest & { fare?: { estimated?: number; breakdown?: FareBreakdown } }>('/rides/active')
+      .then((response) => {
+        if (cancelled || !response.data) return;
+        const ride = response.data;
+        setActiveRide({ ...ride, fareEstimate: ride.fare?.estimated, fareBreakdown: ride.fare?.breakdown });
+        setIsSearching(ride.status === 'PENDING');
+      })
+      .catch(() => {});
+
     const socket = io(`${SOCKET_URL}/sockets/customer`, {
       auth: { token: accessTokenRef.current, userId: userIdRef.current! },
       withCredentials: true,
@@ -123,7 +138,7 @@ export function useRideBooking() {
         ...(prev || {}),
         _id: data.rideRequestId,
         status: 'ACCEPTED',
-        acceptedDriverId: data.driver,
+        acceptedDriverId: { ...data.driver, _id: data.driver.id || data.driver._id },
         otp: { code: data.otp },
         pickupEtaMinutes: data.etaMinutes,
         pickupLocation: data.pickup || prev?.pickupLocation,
@@ -139,6 +154,11 @@ export function useRideBooking() {
         status: 'DRIVER_ARRIVING',
         pickupEtaMinutes: data.etaMinutes,
       } : null);
+      addToast(data.message, 'success');
+    });
+
+    socket.on('ride:driver-arrived', (data: { rideRequestId: string; arrivedAt: string; message: string }) => {
+      setActiveRide((prev) => prev?._id === data.rideRequestId ? { ...prev, status: 'DRIVER_ARRIVING', arrivedAt: data.arrivedAt, pickupEtaMinutes: undefined } : prev);
       addToast(data.message, 'success');
     });
 
@@ -199,6 +219,7 @@ export function useRideBooking() {
     socket.on('driver:location:update', (data) => {
       setActiveRide((prev) => {
         if (!prev || !prev.acceptedDriverId) return prev;
+        if (data.driverId && prev.acceptedDriverId._id && data.driverId !== prev.acceptedDriverId._id) return prev;
         const updated: RideRequest = {
           ...prev,
           acceptedDriverId: {
@@ -234,6 +255,7 @@ export function useRideBooking() {
     }, TOKEN_REFRESH_INTERVAL_MS);
 
     return () => {
+      cancelled = true;
       clearInterval(refreshInterval);
       socket.disconnect();
     };
@@ -257,7 +279,7 @@ export function useRideBooking() {
     pickup: SelectedLocation,
     drop: SelectedLocation,
     stops?: Array<{ address: string; coordinates: [number, number]; sequenceOrder: number }>,
-    booking: { pickupIntent: 'IMMEDIATE' | 'SCHEDULED'; scheduledPickupAt?: string } = { pickupIntent: 'IMMEDIATE' },
+    booking: { pickupIntent: 'IMMEDIATE' | 'SCHEDULED'; scheduledPickupAt?: string; rideClass?: 'GO' | 'PREMIER' | 'XL'; preferences?: { extraLuggage: boolean; childSeat: boolean; womenDriver: boolean; driverLanguage: string; note: string; paymentIntent: 'ON_RIDE' | 'ONLINE_AFTER_RIDE' } } = { pickupIntent: 'IMMEDIATE' },
   ) => {
     if (!socketRef.current) return;
     socketRef.current.emit('ride:request', { pickup, drop, stops, ...booking });

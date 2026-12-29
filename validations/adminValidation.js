@@ -81,7 +81,8 @@ const createRoute = Joi.object({
       type: Joi.string().valid('Point').default('Point'),
       coordinates: Joi.array().items(Joi.number()).length(2).required(),
     }).required(),
-  })).min(1).required(),
+  })).min(2).required(),
+  assignedDriver: Joi.string().hex().length(24).optional().allow(null, ''),
   status: Joi.string().valid('ACTIVE', 'INACTIVE').optional(),
 });
 
@@ -99,7 +100,7 @@ const updateRoute = Joi.object({
       type: Joi.string().valid('Point').default('Point'),
       coordinates: Joi.array().items(Joi.number()).length(2).required(),
     }).required(),
-  })).min(1).optional(),
+  })).min(2).optional(),
   assignedDriver: Joi.string().hex().length(24).optional().allow(null, ''),
   status: Joi.string().valid('ACTIVE', 'INACTIVE').optional(),
 });
@@ -132,6 +133,7 @@ const createPlan = Joi.object({
   description: Joi.string().max(500).optional().allow(''),
   durationDays: Joi.number().integer().min(1).max(365).required(),
   price: Joi.number().min(0).required(),
+  flexyPrices: Joi.object({ trips20: Joi.number().min(1).required(), trips30: Joi.number().min(1).required() }).optional(),
   pauseDaysAllowed: Joi.number().integer().min(0).default(0),
   features: Joi.array().items(Joi.string()).optional(),
   isActive: Joi.boolean().optional(),
@@ -144,6 +146,7 @@ const updatePlan = Joi.object({
   description: Joi.string().max(500).optional().allow(''),
   durationDays: Joi.number().integer().min(1).max(365).optional(),
   price: Joi.number().min(0).optional(),
+  flexyPrices: Joi.object({ trips20: Joi.number().min(1).required(), trips30: Joi.number().min(1).required() }).optional(),
   pauseDaysAllowed: Joi.number().integer().min(0).optional(),
   features: Joi.array().items(Joi.string()).optional(),
   isActive: Joi.boolean().optional(),

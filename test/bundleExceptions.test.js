@@ -306,8 +306,8 @@ test('WEEKDAY: two customers with same pickupTime land on the same trip', async 
 
   // Regenerate trips for both
   await Trip.deleteMany({});
-  await regenerateForSubscription(r1.subscription._id, { days: 5 });
-  await regenerateForSubscription(r2.subscription._id, { days: 5 });
+  await regenerateForSubscription(r1.subscription._id, { days: 14 });
+  await regenerateForSubscription(r2.subscription._id, { days: 14 });
 
   const monday = nextWeekday(1);
   const trips = await Trip.find({ driverId: driver._id, serviceDate: monday });
@@ -326,8 +326,8 @@ test('WEEKDAY: two customers at different pickup times get separate trips', asyn
   const r2 = await subscriptionService.createSubscription({ userId: u2._id, ...bookingBody({ pickupTime: '18:00' }) });
 
   await Trip.deleteMany({});
-  await regenerateForSubscription(r1.subscription._id, { days: 5 });
-  await regenerateForSubscription(r2.subscription._id, { days: 5 });
+  await regenerateForSubscription(r1.subscription._id, { days: 14 });
+  await regenerateForSubscription(r2.subscription._id, { days: 14 });
 
   const monday = nextWeekday(1);
   const trips = await Trip.find({ driverId: driver._id, serviceDate: monday }).sort({ pickupTime: 1 });
@@ -360,7 +360,7 @@ test('WEEKDAY: four customers fill a 4-seat driver correctly', async () => {
 
   await Trip.deleteMany({});
   for (const r of results) {
-    await regenerateForSubscription(r.subscription._id, { days: 5 });
+    await regenerateForSubscription(r.subscription._id, { days: 14 });
   }
 
   const monday = nextWeekday(1);
@@ -471,7 +471,7 @@ test('5km rebundle: keeping the same driver does NOT remove from existing trips'
   const { user } = await seedCustomer({ phone: '9000000053' });
 
   const r = await subscriptionService.createSubscription({ userId: user._id, ...bookingBody() });
-  await regenerateForSubscription(r.subscription._id, { days: 5 });
+  await regenerateForSubscription(r.subscription._id, { days: 14 });
 
   const before = await Trip.countDocuments({
     driverId: driver._id,
@@ -606,8 +606,8 @@ test('multi-customer bundle: each passenger gets a distinct OTP', async () => {
   const r2 = await subscriptionService.createSubscription({ userId: u2._id, ...bookingBody({ pickupTime: '08:00' }) });
 
   await Trip.deleteMany({});
-  await regenerateForSubscription(r1.subscription._id, { days: 5 });
-  await regenerateForSubscription(r2.subscription._id, { days: 5 });
+  await regenerateForSubscription(r1.subscription._id, { days: 14 });
+  await regenerateForSubscription(r2.subscription._id, { days: 14 });
 
   const monday = nextWeekday(1);
   const trip = await Trip.findOne({ driverId: driver._id, serviceDate: monday, pickupTime: '08:00' });
@@ -648,8 +648,8 @@ test('multi-customer bundle: pickup order is geographically optimised, not booki
   });
 
   await Trip.deleteMany({});
-  await regenerateForSubscription(r1.subscription._id, { days: 5 });
-  await regenerateForSubscription(r2.subscription._id, { days: 5 });
+  await regenerateForSubscription(r1.subscription._id, { days: 14 });
+  await regenerateForSubscription(r2.subscription._id, { days: 14 });
 
   const monday = nextWeekday(1);
   const trip = await Trip.findOne({ driverId: driver._id, serviceDate: monday, pickupTime: '08:00' });

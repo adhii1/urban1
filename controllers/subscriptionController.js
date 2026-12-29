@@ -20,6 +20,7 @@ const formatResponse = require('../utils/responseFormatter');
 const asyncWrapper = require('../middleware/asyncWrapper');
 const { NotFoundError, ValidationError } = require('../utils/AppError');
 const logger = require('../utils/logger');
+const Trip = require('../models/Trip');
 
 /**
  * GET /api/v1/customer/plans
@@ -197,6 +198,40 @@ const cancelSubscription = asyncWrapper(async (req, res) => {
     affectedTrips,
     remainingPrimary,
   }));
+});
+
+const updateTomorrowTiming = asyncWrapper(async (req, res) => {
+  const { pickupTime, returnPickupTime, date } = req.body || {};
+  const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!timePattern.test(pickupTime) || (returnPickupTime && !timePattern.test(returnPickupTime))) {
+    throw new ValidationError('Enter valid pickup and return times.');
+  }
+  if (returnPickupTime && returnPickupTime <= pickupTime) throw new ValidationError('Return pickup must be later than morning pickup.');
+  const indiaToday = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const tomorrow = new Date(`${indiaToday}T00:00:00Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const tomorrowKey = tomorrow.toISOString().slice(0, 10);
+  if (date !== tomorrowKey) throw new ValidationError('Timing changes are available for the next calendar day only.');
+  const { subscription } = await findOwnedSubscription(req.user.id, req.params.id);
+  if (subscription.status !== 'ACTIVE' || !['WEEKDAYS', 'HYBRID'].includes(subscription.subscriptionType)) {
+    throw new ValidationError('Choose an active DailyGo or Hybrid subscription.');
+  }
+  if (new Date(subscription.startDate) > tomorrow || new Date(subscription.endDate) < tomorrow) {
+    throw new ValidationError('Tomorrow is outside this subscription period.');
+  }
+  if (!subscription.scheduleDays?.includes(tomorrow.getUTCDay())) {
+    throw new ValidationError('This plan does not run on the selected day.');
+  }
+  const activeTrip = await Trip.exists({ serviceDate: tomorrow, 'passengers.subscriptionId': subscription._id, status: { $ne: 'SCHEDULED' } });
+  if (activeTrip) throw new ValidationError('Tomorrow’s trip has already started dispatch and cannot be changed.');
+  subscription.scheduleOverrides = (subscription.scheduleOverrides || []).filter((item) => item.date !== tomorrowKey);
+  subscription.scheduleOverrides.push({ date: tomorrowKey, pickupTime, returnPickupTime: returnPickupTime || subscription.returnPickupTime });
+  await subscription.save();
+  await Trip.updateMany({ serviceDate: tomorrow, status: 'SCHEDULED', 'passengers.subscriptionId': subscription._id },
+    { $pull: { passengers: { subscriptionId: subscription._id } } });
+  await Trip.deleteMany({ serviceDate: tomorrow, status: 'SCHEDULED', passengers: { $size: 0 } });
+  await require('../services/DailyTripGenerator').generateTripsForDate(tomorrow);
+  return res.json(formatResponse('Tomorrow’s pickup time updated.', { date: tomorrowKey, pickupTime, returnPickupTime }));
 });
 
 /**
@@ -423,6 +458,7 @@ module.exports = {
   verifySubscriptionPayment,
   listSubscriptions,
   cancelSubscription,
+  updateTomorrowTiming,
   checkBookingEligibility,
   getEmergencyMode,
   updateEmergencyMode,

@@ -22,8 +22,7 @@ const subscriptionSchema = new mongoose.Schema(
 
     // --- Subscription Type (per PDF section 5) ---
     // WEEKDAYS = Mon-Fri, HYBRID = customer-selected days (e.g. MWF),
-    // SHUTTLE = fixed-route Stop-to-Stop (Standard tier). FLEXY is retained only
-    // for legacy rows; on-demand Flexy rides are RideRequests, not subscriptions.
+    // SHUTTLE = fixed-route Stop-to-Stop; FLEXY = prepaid monthly trip bundle.
     subscriptionType: {
       type: String,
       enum: ['WEEKDAYS', 'HYBRID', 'SHUTTLE', 'FLEXY'],
@@ -47,19 +46,19 @@ const subscriptionSchema = new mongoose.Schema(
     pickupLocation: {
       address: { type: String, trim: true },
       type: { type: String, enum: ['Point'] },
-      coordinates: { type: [Number], required: function requiredForCoordinateSubscription() { return !this.routeId; } }, // [lng, lat]
+      coordinates: { type: [Number], required: function requiredForCoordinateSubscription() { return !this.routeId && !this.isPass; } }, // [lng, lat]
     },
     dropLocation: {
       address: { type: String, trim: true },
       type: { type: String, enum: ['Point'] },
-      coordinates: { type: [Number], required: function requiredForCoordinateSubscription() { return !this.routeId; } }, // [lng, lat]
+      coordinates: { type: [Number], required: function requiredForCoordinateSubscription() { return !this.routeId && !this.isPass; } }, // [lng, lat]
     },
 
     // --- Pickup Time (per PDF section 6) ---
     // e.g. "08:00" — the time the customer wants to be picked up daily
     pickupTime: {
       type: String,
-      required: function requiredForCoordinateSubscription() { return !this.routeId; },
+      required: function requiredForCoordinateSubscription() { return !this.routeId && !this.isPass; },
       trim: true,
     },
 
@@ -83,6 +82,22 @@ const subscriptionSchema = new mongoose.Schema(
     endDate: {
       type: Date,
       required: true,
+    },
+    durationDays: { type: Number, enum: [15, 30, 90], default: 30 },
+    isPass: { type: Boolean, default: false },
+    tripAllowance: { type: Number, enum: [20, 30] },
+    tripsRemaining: { type: Number, min: 0 },
+    returnPickupTime: { type: String, trim: true },
+    scheduleOverrides: [{
+      date: { type: String, required: true },
+      pickupTime: { type: String, required: true },
+      returnPickupTime: { type: String },
+    }],
+    preferences: {
+      womenOnly: { type: Boolean, default: false },
+      wheelchairAccess: { type: Boolean, default: false },
+      largeLuggage: { type: Boolean, default: false },
+      note: { type: String, trim: true, maxlength: 300 },
     },
 
     // --- Status (per PDF section 23) ---

@@ -1,0 +1,363 @@
+/* ==========================================================================
+   Urban Commuto — Uber Base inspired design language
+   Black-led actions, white surfaces, neutral greys, 4px rhythm, flat cards.
+   Brand green remains for confirmed/successful states only.
+   ========================================================================== */
+:root {
+  --u-black: #111111;
+  --u-ink: #1a1a1a;
+  --u-muted: #545454;
+  --u-subtle: #757575;
+  --u-line: #e2e2e2;
+  --u-line-strong: #d4d4d4;
+  --u-canvas: #f6f6f6;
+  --u-surface: #ffffff;
+  --u-soft: #f0f0f0;
+  --u-green: #197a54;
+  --u-green-soft: #eef7f1;
+  --u-danger: #b42318;
+  --u-radius: 12px;
+  --u-control-radius: 8px;
+}
+
+body { background: var(--u-canvas); color: var(--u-ink); }
+.dashboard-body { background: var(--u-canvas); color: var(--u-ink); }
+.dashboard-body * { letter-spacing: -.006em; }
+
+/* ---- Top navigation ---- */
+.dashboard-body .dashboard-header { background: #fff; border-bottom: 1px solid var(--u-line); box-shadow: none; padding: 0; }
+.dashboard-body .dashboard-header-container { min-height: 64px; }
+.dashboard-body .customer-brand-wordmark { color: var(--u-black); font-weight: 800; letter-spacing: -.06em; }
+.dashboard-body .customer-brand-wordmark span:last-child { color: var(--u-black); }
+.dashboard-body .customer-brand-tagline { color: var(--u-subtle); }
+.dashboard-body .dashboard-header-nav { gap: 26px; }
+.dashboard-body .dashboard-header-nav a { color: var(--u-muted); font-size: 14px; font-weight: 600; }
+.dashboard-body .dashboard-header-nav a.active { color: var(--u-black); box-shadow: inset 0 -2px var(--u-black); }
+.dashboard-body .dashboard-header-nav a:hover { color: var(--u-black); }
+.dashboard-body .btn-notification { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--u-soft); color: var(--u-black); }
+.dashboard-body .btn-notification:hover { background: #e6e6e6; }
+.dashboard-body .notification-dot { background: var(--u-green); }
+
+/* ---- Bottom navigation (mobile) ---- */
+.dashboard-body .bottom-nav { padding: 9px 8px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--u-line); background: #fff; box-shadow: none; }
+.dashboard-body .bottom-nav .nav-item { color: var(--u-subtle); }
+.dashboard-body .bottom-nav .nav-item span { font-size: 10px; font-weight: 600; }
+.dashboard-body .bottom-nav .nav-item.active { color: var(--u-black); }
+.dashboard-body .bottom-nav .nav-item.active svg { stroke-width: 2.4; }
+
+/* ---- Actions ---- */
+.dashboard-body .uc-action,
+.dashboard-body .flow-primary,
+.dashboard-body .cab-primary,
+.dashboard-body .cab-check-availability,
+.dashboard-body .wallet-credit-button,
+.dashboard-body .btn-primary,
+.dashboard-body .trip-button,
+.dashboard-body .track-button.primary {
+  min-height: 48px;
+  border: 1px solid var(--u-black);
+  border-radius: var(--u-control-radius);
+  background: var(--u-black);
+  color: #fff;
+  box-shadow: none;
+  font-weight: 700;
+  transition: none;
+}
+.dashboard-body .uc-action:hover,
+.dashboard-body .flow-primary:hover:not(:disabled),
+.dashboard-body .cab-primary:hover:not(:disabled),
+.dashboard-body .cab-check-availability:hover:not(:disabled),
+.dashboard-body .wallet-credit-button:hover:not(:disabled),
+.dashboard-body .btn-primary:hover,
+.dashboard-body .trip-button:hover:not(:disabled),
+.dashboard-body .track-button.primary:hover { background: #2a2a2a; border-color: #2a2a2a; transform: none; box-shadow: none; }
+.dashboard-body .uc-action--secondary,
+.dashboard-body .flow-secondary,
+.dashboard-body .trip-button.secondary,
+.dashboard-body .track-button.secondary {
+  border: 1px solid var(--u-line-strong);
+  background: #fff;
+  color: var(--u-ink);
+}
+.dashboard-body .flow-secondary:hover,
+.dashboard-body .trip-button.secondary:hover { background: var(--u-soft); }
+.dashboard-body .uc-action--quiet { background: transparent; border-color: transparent; color: var(--u-black); }
+.dashboard-body .uc-action--danger,
+.dashboard-body .track-button.danger,
+.dashboard-body .trip-button.danger { border-color: #e8b7b2; background: #fff; color: var(--u-danger); }
+.dashboard-body .uc-action:disabled,
+.dashboard-body .flow-primary:disabled,
+.dashboard-body .cab-primary:disabled,
+.dashboard-body .trip-button:disabled { opacity: .45; }
+
+/* ---- Home ---- */
+.customer-home .home-hero {
+  min-height: 260px;
+  border: 0;
+  border-radius: var(--u-radius);
+  background: var(--u-black);
+  grid-template-columns: minmax(0, 1.12fr) minmax(280px, .88fr);
+}
+.customer-home .home-hero-copy { padding: clamp(28px, 4.5vw, 50px); }
+.customer-home .home-eyebrow { color: #b7b7b7; }
+.customer-home .home-hero h1 { color: #fff; font-size: clamp(36px, 4.2vw, 54px); font-weight: 750; letter-spacing: -.05em; }
+.customer-home .home-hero p { color: #cfcfcf; }
+.customer-home .home-hero-search { min-height: 54px; border: 0; border-radius: var(--u-control-radius); background: #fff; color: #545454; box-shadow: none; }
+.customer-home .home-hero-search:hover { border: 0; background: #f0f0f0; transform: none; }
+.customer-home .home-hero-search > svg { color: var(--u-black); }
+.customer-home .home-hero-photo { background: #262626; }
+.customer-home .home-section-heading h2,
+.customer-explore .home-section-heading h1 { color: var(--u-black); font-weight: 750; letter-spacing: -.04em; }
+.customer-home .home-section-kicker { color: var(--u-muted); }
+.customer-home .home-service-card,
+.customer-explore .home-service-card {
+  border: 1px solid var(--u-line);
+  border-radius: var(--u-radius);
+  background: #fff;
+  box-shadow: none;
+}
+.customer-home .home-service-card-shuttle,
+.customer-home .home-service-card-commuto,
+.customer-home .home-service-card-cab { background: #fff; }
+.customer-home .home-service-card:hover,
+.customer-explore .home-service-card:hover { border-color: var(--u-black); box-shadow: none; transform: none; }
+.customer-home .home-service-photo,
+.customer-explore .home-service-photo { height: 145px; margin: 0; border-radius: 0; background: #ececec; }
+.customer-home .home-service-photo img,
+.customer-explore .home-service-photo img { filter: saturate(.85); }
+.customer-home .home-service-top,
+.customer-explore .home-service-top { top: 13px; left: 13px; }
+.customer-home .home-service-icon,
+.customer-explore .home-service-icon { border: 0; border-radius: 8px; background: #fff; color: var(--u-black); box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+.customer-home .home-service-summary,
+.customer-explore .home-service-summary { min-height: 84px; padding: 17px 18px 8px; }
+.customer-home .home-service-summary h3,
+.customer-explore .home-service-summary h2 { color: var(--u-black); font-size: 21px; font-weight: 750; }
+.customer-home .home-service-summary p,
+.customer-explore .home-service-summary p { color: var(--u-muted); }
+.customer-home .home-service-action,
+.customer-explore .home-service-action { padding: 9px 18px 18px; border: 0; color: var(--u-black); font-size: 13px; font-weight: 750; }
+.customer-home .home-service-card:hover .home-service-action { color: var(--u-black); }
+.customer-home .home-shortcuts a,
+.customer-home .home-mobility-card { border: 1px solid var(--u-line); border-radius: var(--u-control-radius); background: #fff; color: var(--u-black); box-shadow: none; }
+.customer-home .home-shortcuts a:hover { border-color: var(--u-black); transform: none; }
+.customer-home .home-shortcuts strong,
+.customer-home .home-mobility-text strong { color: var(--u-black); }
+.customer-home .home-shortcuts small,
+.customer-home .home-mobility-text small { color: var(--u-muted); }
+.customer-home .home-mobility-icon { border-radius: 8px; background: var(--u-soft); color: var(--u-black); }
+.customer-home .home-mobility-card > svg { color: var(--u-black); }
+.customer-home .home-section-link { color: var(--u-black); }
+
+/* ---- Booking flows ---- */
+.dashboard-body .flow-page { color: var(--u-ink); }
+.dashboard-body .flow-hero { border-bottom: 1px solid var(--u-line); }
+.dashboard-body .flow-eyebrow { color: var(--u-muted); }
+.dashboard-body .flow-hero h1,
+.dashboard-body .flow-card h2,
+.dashboard-body .cab-sheet h2,
+.dashboard-body .cab-reference-heading h1 { color: var(--u-black); font-weight: 750; letter-spacing: -.045em; }
+.dashboard-body .flow-hero p,
+.dashboard-body .flow-muted,
+.dashboard-body .cab-subtitle { color: var(--u-muted); }
+.dashboard-body .flow-hero-icon { border: 1px solid var(--u-line); border-radius: var(--u-control-radius); background: var(--u-soft); color: var(--u-black); }
+.dashboard-body .flow-step { border: 1px solid var(--u-line); border-radius: 999px; background: #fff; color: var(--u-muted); }
+.dashboard-body .flow-step span { background: var(--u-soft); }
+.dashboard-body .flow-step.active { border-color: var(--u-black); background: var(--u-black); color: #fff; }
+.dashboard-body .flow-step.active span,
+.dashboard-body .flow-step.done span { background: var(--u-black); color: #fff; }
+.dashboard-body .flow-step.done { border-color: var(--u-black); color: var(--u-black); }
+.dashboard-body .flow-card,
+.dashboard-body .cab-sheet,
+.dashboard-body .cab-map-panel,
+.dashboard-body .commuto-calendar-card,
+.dashboard-body .booking-calendar,
+.dashboard-body .booking-schedule-panel { border: 1px solid var(--u-line); border-radius: var(--u-radius); background: #fff; box-shadow: none; }
+.dashboard-body .flow-option,
+.dashboard-body .cab-route-inputs,
+.dashboard-body .ride-location { border-color: var(--u-line); border-radius: var(--u-control-radius); box-shadow: none; }
+.dashboard-body .flow-option:hover,
+.dashboard-body .ride-location:hover { border-color: var(--u-black); background: #fff; }
+.dashboard-body .flow-option.selected,
+.dashboard-body .cab-timing.selected,
+.dashboard-body .uc-choice--selected { border-color: var(--u-black); background: var(--u-soft); box-shadow: none; }
+.dashboard-body .flow-option .flow-option-icon,
+.dashboard-body .uc-choice__icon { border-radius: var(--u-control-radius); background: var(--u-soft); color: var(--u-black); }
+.dashboard-body .flow-label { color: var(--u-muted); }
+.dashboard-body .flow-input,
+.dashboard-body .flow-select,
+.dashboard-body .cab-text-label input,
+.dashboard-body .cab-review-detail input { border-color: var(--u-line-strong); border-radius: var(--u-control-radius); color: var(--u-ink); outline-color: var(--u-black); }
+.dashboard-body .flow-input:focus,
+.dashboard-body .flow-select:focus { border-color: var(--u-black); }
+.dashboard-body .flow-total strong,
+.dashboard-body .flow-inline-link { color: var(--u-black); }
+.dashboard-body .flow-status { border-radius: var(--u-control-radius); background: var(--u-green-soft); color: #14603f; }
+.dashboard-body .flow-seat { border-color: var(--u-line-strong); border-radius: var(--u-control-radius); background: #fff; }
+.dashboard-body .flow-seat.selected { border-color: var(--u-black); background: var(--u-black); color: #fff; }
+.dashboard-body .flow-success-icon { background: var(--u-green-soft); color: var(--u-green); }
+.dashboard-body .cab-progress { background: #e6e6e6; }
+.dashboard-body .cab-progress span { background: var(--u-black); }
+.dashboard-body .cab-reference-steps { border: 1px solid var(--u-line); border-radius: var(--u-radius); background: #fff; box-shadow: none; }
+.dashboard-body .cab-reference-steps > div { color: var(--u-subtle); }
+.dashboard-body .cab-reference-steps > div span { background: var(--u-soft); color: var(--u-muted); }
+.dashboard-body .cab-reference-steps > div.active { color: var(--u-black); }
+.dashboard-body .cab-reference-steps > div.active span,
+.dashboard-body .cab-reference-steps > div.done span { background: var(--u-black); color: #fff; }
+.dashboard-body .cab-reference-steps > div:not(:last-child):after { background: var(--u-line); }
+.dashboard-body .cab-point { box-shadow: 0 0 0 2px var(--u-black); background: var(--u-black); }
+.dashboard-body .cab-point.drop { box-shadow: 0 0 0 2px var(--u-black); background: var(--u-black); }
+.dashboard-body .cab-point.stop { box-shadow: 0 0 0 2px #8a5a13; background: #8a5a13; }
+.dashboard-body .cab-location-row { border-color: var(--u-line); }
+.dashboard-body .cab-location-row > svg { color: var(--u-subtle); }
+.dashboard-body .cab-location-copy strong,
+.dashboard-body .cab-review-route strong { color: var(--u-ink); }
+.dashboard-body .cab-add-stop,
+.dashboard-body .cab-ride-now-link { color: var(--u-black); }
+.dashboard-body .cab-timing { border-color: var(--u-line); }
+.dashboard-body .cab-timing svg { color: var(--u-black); }
+.dashboard-body .cab-ride-option { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 78px; margin-bottom: 9px; padding: 14px; border: 1px solid var(--u-line); border-radius: var(--u-radius); background: #fff; color: var(--u-ink); text-align: left; font: inherit; cursor: pointer; }
+.dashboard-body .cab-ride-option:hover { border-color: var(--u-black); }
+.dashboard-body .cab-ride-option.selected { border: 2px solid var(--u-black); padding: 13px; background: var(--u-soft); }
+.dashboard-body .cab-car-icon { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 8px; background: var(--u-soft); color: var(--u-black); }
+.dashboard-body .cab-ride-option.selected .cab-car-icon { background: #fff; }
+.dashboard-body .cab-ride-name { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.dashboard-body .cab-ride-name strong { font-size: 15px; }
+.dashboard-body .cab-ride-name small { color: var(--u-muted); font-size: 12px; }
+.dashboard-body .cab-ride-fare { display: grid; gap: 3px; flex: none; font-size: 18px; font-weight: 800; text-align: right; }
+.dashboard-body .cab-ride-fare small { color: var(--u-muted); font-size: 10px; font-weight: 600; }
+.dashboard-body .cab-trip-metrics { display: flex; gap: 16px; margin: 14px 0; color: var(--u-muted); font-size: 13px; }
+.dashboard-body .cab-trip-metrics span { display: inline-flex; align-items: center; gap: 6px; }
+.dashboard-body .cab-fare-disclaimer,
+.dashboard-body .cab-final-note { color: var(--u-muted); }
+.dashboard-body .cab-review-route,
+.dashboard-body .cab-review-detail,
+.dashboard-body .cab-review-schedule { border-color: var(--u-line); }
+.dashboard-body .cab-review-detail { border-bottom-color: var(--u-line); }
+.dashboard-body .cab-payment-list label { border-color: var(--u-line); }
+.dashboard-body .cab-payment-list label:has(input:checked) { border-color: var(--u-black); background: var(--u-soft); }
+.dashboard-body .cab-total strong { color: var(--u-black); }
+.dashboard-body .cab-connect-warning { color: var(--u-muted); }
+.dashboard-body .cab-urgent-entry { border-color: #e8b7b2; color: var(--u-danger); }
+.dashboard-body .cab-urgent { border-color: #e8b7b2; background: #fff5f4; color: var(--u-danger); }
+.dashboard-body .cab-primary.urgent { background: var(--u-danger); border-color: var(--u-danger); }
+.dashboard-body .cab-map-panel { overflow: hidden; }
+.dashboard-body .cab-map-head { border-bottom-color: var(--u-line); }
+.dashboard-body .cab-map-head small,
+.dashboard-body .cab-map-footer { color: var(--u-muted); }
+.dashboard-body .cab-map-footer { border-top-color: var(--u-line); }
+
+/* ---- Calendars and scheduling ---- */
+.dashboard-body .cab-schedule-flow .booking-calendar h3 { background: var(--u-black); }
+.dashboard-body .cab-schedule-flow .booking-calendar-weekday { color: var(--u-muted); }
+.dashboard-body .cab-schedule-flow .booking-calendar-weekday:nth-child(6),
+.dashboard-body .cab-schedule-flow .booking-calendar-weekday:nth-child(7) { background: var(--u-soft); color: var(--u-ink); }
+.dashboard-body .cab-schedule-flow .booking-calendar-grid button.weekend:not(:disabled):not(.selected) { background: var(--u-soft); color: var(--u-ink); }
+.dashboard-body .cab-schedule-flow .booking-calendar-grid button.selected { background: var(--u-black); border-color: var(--u-black); }
+.dashboard-body .cab-schedule-flow .booking-same-time { background: var(--u-soft); }
+.dashboard-body .booking-pattern button { border-color: var(--u-line); border-radius: var(--u-control-radius); }
+.dashboard-body .cab-schedule-flow .booking-pattern button.selected { border-color: var(--u-black); background: var(--u-soft); }
+.dashboard-body .cab-return-choice button { border-color: var(--u-line); border-radius: var(--u-control-radius); }
+.dashboard-body .cab-return-choice button.selected { border-color: var(--u-black); background: var(--u-black); color: #fff; }
+
+/* ---- My trips / account ---- */
+.trips-page .trip-row,
+.trips-page .trips-shortcuts a,
+.profile-page .profile-identity,
+.profile-page .profile-section,
+.customer-secondary-page .wallet-panel,
+.customer-secondary-page .wallet-topup,
+.customer-secondary-page .ride-details-card { border: 1px solid var(--u-line); border-radius: var(--u-radius); background: #fff; box-shadow: none; }
+.trips-page .trip-row:hover { border-color: var(--u-black); }
+.trips-page .trip-status { border-radius: 999px; font-weight: 700; }
+.trips-page .trip-status.completed { background: var(--u-soft); color: var(--u-muted); }
+.trips-page .trip-status.in_progress,
+.trips-page .trip-status.accepted,
+.trips-page .trip-status.driver_arriving { background: var(--u-green-soft); color: #14603f; }
+.trips-page .trip-status.pending,
+.trips-page .trip-status.scheduled { background: #fff4e5; color: #8a5a13; }
+.trips-page .trip-status.cancelled { background: #fff0ee; color: var(--u-danger); }
+.trips-page .trip-route-dot.pickup { background: var(--u-green); }
+.trips-page .trip-route-dot.drop { background: var(--u-black); }
+.trips-page .trips-heading h1,
+.customer-secondary-page .customer-page-header h1 { color: var(--u-black); letter-spacing: -.04em; }
+.customer-secondary-page .btn-back { border-radius: 50%; border-color: var(--u-line); background: #fff; color: var(--u-black); }
+.customer-secondary-page .wallet-overview { border: 0; border-radius: var(--u-radius); background: var(--u-black); }
+.customer-secondary-page .wallet-overview strong { color: #fff; }
+.customer-secondary-page .wallet-overview small,
+.customer-secondary-page .wallet-overview-label { color: #cfcfcf; }
+.customer-secondary-page .wallet-overview-icon { background: #2a2a2a; color: #fff; }
+.customer-secondary-page .wallet-tabs button { color: var(--u-muted); }
+.customer-secondary-page .wallet-tabs button.active { color: var(--u-black); border-color: var(--u-black); }
+.customer-secondary-page .wallet-amounts button { border-color: var(--u-line); border-radius: var(--u-control-radius); }
+.customer-secondary-page .wallet-amounts button.selected { border-color: var(--u-black); background: var(--u-black); color: #fff; }
+.customer-secondary-page .glass-card { border-radius: var(--u-radius); }
+.customer-secondary-page .notification-row.unread { border-left-color: var(--u-black); }
+
+/* ---- Location picker ---- */
+.location-dialog { border-radius: var(--u-radius); }
+.location-dialog-header { border-bottom-color: var(--u-line); }
+.location-dialog-header span { color: var(--u-muted); }
+.location-dialog-search { border-color: var(--u-line-strong); border-radius: var(--u-control-radius); }
+.location-dialog-footer button { border-radius: var(--u-control-radius); background: var(--u-black); }
+.location-dialog-footer button:disabled { background: #a6a6a6; }
+
+/* ---- Driver surfaces ---- */
+.driver-shell .driver-topbar,
+.driver-shell .driver-glass-card,
+.driver-shell .driver-info-card,
+.driver-shell .driver-stat-card { border-color: var(--u-line); box-shadow: none; }
+.driver-shell .driver-primary-button,
+.driver-shell .driver-icon-button { background: var(--u-black); }
+.trip-guide .trip-panel { border-color: var(--u-line); }
+.trip-guide .trip-button { background: var(--u-black); }
+.trip-guide .trip-button.secondary { border-color: var(--u-line-strong); background: #fff; color: var(--u-ink); }
+.trip-guide .trip-button.danger { background: var(--u-danger); }
+.trip-guide .trip-eyebrow { color: var(--u-muted); }
+.trip-guide .trip-status { border-radius: 999px; }
+.trip-guide .trip-steps span.current { background: var(--u-black); color: #fff; }
+
+/* ---- Focus and touch ---- */
+.dashboard-body :is(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--u-black);
+  outline-offset: 3px;
+}
+.dashboard-body .uc-choice:focus-visible,
+.dashboard-body .cab-ride-option:focus-visible { outline: 2px solid var(--u-black); outline-offset: 3px; }
+
+/* Map-first cab booking on small screens. */
+@media (max-width: 850px) {
+  .dashboard-body .cab-layout:not(.scheduled) { display: flex; flex-direction: column; }
+  .dashboard-body .cab-layout:not(.scheduled) .cab-map-panel { order: -1; width: 100%; }
+  .dashboard-body .cab-layout:not(.scheduled) .cab-map-preview { height: 235px; }
+  .dashboard-body .cab-layout:not(.scheduled) .cab-map-head { padding: 13px 15px; }
+  .dashboard-body .cab-layout:not(.scheduled) .cab-map-footer { padding: 10px 15px; }
+}
+
+@media (max-width: 760px) {
+  .dashboard-body .dashboard-header-container { min-height: 56px; }
+  .customer-home .home-hero { grid-template-columns: minmax(0, 1fr) 36%; min-height: 215px; }
+  .customer-home .home-hero-copy { padding: 22px; }
+  .customer-home .home-hero h1 { font-size: 32px; }
+  .customer-home .home-hero p { font-size: 12px; }
+  .customer-home .home-hero-search { min-height: 46px; font-size: 12px; }
+  .customer-home .home-service-photo,
+  .customer-explore .home-service-photo { height: 100%; }
+  .dashboard-body .flow-card,
+  .dashboard-body .cab-sheet { padding: 20px; }
+  .dashboard-body .cab-ride-option { min-height: 72px; padding: 12px; }
+  .dashboard-body .cab-ride-option.selected { padding: 11px; }
+}
+.driver-live-map { margin-top: 16px; overflow: hidden; border: 1px solid var(--u-line); border-radius: var(--u-radius); }
+
+.customer-home .home-active-ride { display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 16px 18px; border: 1px solid var(--u-line); border-radius: var(--u-radius); background: #fff; }
+.customer-home .home-active-ride-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 8px; background: var(--u-black); color: #fff; }
+.customer-home .home-active-ride-copy { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.customer-home .home-active-ride-copy small { color: var(--u-green); font-size: 10px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+.customer-home .home-active-ride-copy strong { font-size: 14px; }
+.customer-home .home-active-ride-copy > span:last-child { overflow: hidden; color: var(--u-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.customer-home .home-active-ride-action { display: inline-flex; align-items: center; gap: 7px; flex: none; min-height: 44px; padding: 10px 15px; border-radius: 8px; background: var(--u-black); color: #fff; font-size: 13px; font-weight: 700; text-decoration: none; }
+@media (max-width: 640px) {
+  .customer-home .home-active-ride { flex-wrap: wrap; }
+  .customer-home .home-active-ride-action { width: 100%; justify-content: center; }
+}

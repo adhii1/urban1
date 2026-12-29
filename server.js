@@ -18,7 +18,7 @@ const io = initSockets(server);
 
 const startServer = async () => {
   await connectDB();
-  server.listen(config.port, () => {
+  server.listen(config.port, process.env.HOST || undefined, () => {
     logger.info(`=================================================`);
     logger.info(`TORQQ Platform Server started in [${config.env}] mode.`);
     logger.info(`Host URL: http://localhost:${config.port}`);

@@ -103,6 +103,11 @@ const RIDE_SOCKET = (() => {
             }
         });
 
+        socket.on('ride:driver-arrived', (data) => {
+            console.log('📍 [RideSocket] Driver reached pickup:', data);
+            trigger('ride:driver-arrived', data);
+        });
+
         socket.on('ride:completed', (data) => {
             console.log('✅ [RideSocket] Ride completed:', data);
             trigger('ride:completed', data);
@@ -129,17 +134,24 @@ const RIDE_SOCKET = (() => {
         });
     }
 
-    function requestRide(pickup, drop, scheduledPickupTime) {
+    function requestRide(pickup, drop, scheduledPickupTime, options = {}) {
         if (!socket || !connected) {
             console.warn('[RideSocket] Not connected — connecting now...');
             connect();
             // Retry after connection
-            setTimeout(() => requestRide(pickup, drop, scheduledPickupTime), 2000);
+            setTimeout(() => requestRide(pickup, drop, scheduledPickupTime, options), 2000);
             return;
         }
 
-        const payload = { pickup, drop };
-        if (scheduledPickupTime) payload.scheduledPickupTime = scheduledPickupTime;
+        const payload = {
+            pickup,
+            drop,
+            pickupIntent: scheduledPickupTime ? 'SCHEDULED' : 'IMMEDIATE',
+            rideClass: options.rideClass || 'GO',
+        };
+        if (scheduledPickupTime) payload.scheduledPickupAt = scheduledPickupTime;
+        if (options.stops?.length) payload.stops = options.stops;
+        if (options.preferences) payload.preferences = options.preferences;
         
         console.log('📤 [RideSocket] Requesting ride:', payload);
         socket.emit('ride:request', payload);

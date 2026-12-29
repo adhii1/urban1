@@ -1,0 +1,106 @@
+/* Full-screen live cab tracking */
+.track-main { min-height: 100dvh; background: #f6f6f6; }
+.track-page { min-height: 100dvh; display: flex; flex-direction: column; background: #f6f6f6; color: #111; }
+.track-page-state { align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 40px 20px; }
+.track-page-state h1 { margin: 0; font-size: 26px; }
+.track-page-state p { margin: 0; color: #545454; }
+.track-topbar { position: relative; z-index: 1000; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #e2e2e2; }
+.track-topbar-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.track-topbar-copy strong { overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.track-topbar-copy span { display: flex; align-items: center; gap: 6px; color: #545454; font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+.track-topbar-copy i { width: 7px; height: 7px; border-radius: 50%; background: #a6a6a6; }
+.track-topbar-copy i.online { background: #197a54; }
+.track-icon-button { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 1px solid #e2e2e2; border-radius: 50%; background: #fff; color: #111; text-decoration: none; cursor: pointer; }
+.track-icon-button:hover { background: #f6f6f6; }
+.track-map-wrap { position: relative; flex: 1; min-height: 42vh; background: #e8e8e8; }
+.track-map-wrap .live-ride-map { min-height: 42vh; }
+.track-map-badge { position: absolute; left: 50%; bottom: 18px; z-index: 500; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 7px; padding: 9px 15px; border-radius: 999px; background: #111; color: #fff; font-size: 13px; font-weight: 700; box-shadow: 0 6px 22px rgba(0,0,0,.22); white-space: nowrap; }
+.track-sheet { position: relative; z-index: 600; width: min(100%, 680px); margin: -18px auto 0; padding: 24px 20px 40px; border-radius: 18px 18px 0 0; background: #fff; box-shadow: 0 -8px 32px rgba(0,0,0,.08); }
+.track-sheet:before { content: ''; display: block; width: 42px; height: 4px; margin: -10px auto 18px; border-radius: 4px; background: #d4d4d4; }
+.track-status-kicker { color: #545454; font-size: 11px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
+.track-status > div { display: flex; align-items: center; gap: 8px; }
+.track-status-dot { width: 9px; height: 9px; border-radius: 50%; background: #111; }
+.track-status-dot.status-in_progress, .track-status-dot.status-accepted, .track-status-dot.status-driver_arriving { background: #197a54; }
+.track-status-dot.status-completed { background: #197a54; }
+.track-status-dot.status-cancelled, .track-status-dot.status-expired { background: #b42318; }
+.track-status h1 { margin: 8px 0 5px; font-size: clamp(25px, 4vw, 33px); line-height: 1.12; letter-spacing: -.035em; }
+.track-status p { margin: 0; color: #545454; font-size: 14px; line-height: 1.5; }
+.track-timeline { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 22px 0; padding: 0; list-style: none; }
+.track-timeline li { position: relative; display: grid; justify-items: center; gap: 7px; min-width: 0; color: #8a8a8a; text-align: center; }
+.track-timeline li:not(:last-child):before { content: ''; position: absolute; top: 12px; left: calc(50% + 15px); width: calc(100% - 30px); height: 2px; background: #e2e2e2; }
+.track-timeline li.done:not(:last-child):before, .track-timeline li.current:not(:last-child):before { background: #111; }
+.track-timeline li > span { position: relative; z-index: 1; display: grid; place-items: center; width: 25px; height: 25px; border: 2px solid #d4d4d4; border-radius: 50%; background: #fff; font-size: 11px; font-weight: 800; }
+.track-timeline li strong { overflow: hidden; max-width: 100%; font-size: 10px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.track-timeline li.done > span, .track-timeline li.current > span { border-color: #111; background: #111; color: #fff; }
+.track-timeline li.current strong { color: #111; }
+.track-driver-card { display: flex; align-items: center; gap: 13px; padding: 16px; border: 1px solid #e2e2e2; border-radius: 12px; background: #fff; }
+.track-driver-avatar { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 50%; background: #111; color: #fff; font-size: 19px; font-weight: 800; }
+.track-driver-copy { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.track-driver-copy strong { font-size: 16px; }
+.track-driver-copy small { color: #545454; font-size: 12px; }
+.track-round-action { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: #197a54; color: #fff; }
+.track-otp { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 16px; margin-top: 12px; padding: 16px; border: 1px solid #e2e2e2; border-radius: 12px; background: #f6f6f6; }
+.track-otp > span { display: grid; gap: 3px; }
+.track-otp small { color: #545454; font-size: 10px; font-weight: 800; letter-spacing: .09em; }
+.track-otp strong { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 29px; letter-spacing: .18em; }
+.track-otp p { margin: 0; color: #545454; font-size: 12px; line-height: 1.45; }
+.track-route-card { display: grid; gap: 0; margin-top: 12px; padding: 8px 16px; border: 1px solid #e2e2e2; border-radius: 12px; }
+.track-route-card > div { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid #eee; }
+.track-route-card > div:last-child { border-bottom: 0; }
+.track-route-marker { display: grid; place-items: center; flex: none; width: 25px; height: 25px; border-radius: 50%; background: #111; color: #fff; font-size: 11px; font-weight: 800; }
+.track-route-marker.pickup { background: #197a54; }
+.track-route-marker.stop { background: #8a5a13; }
+.track-route-card > div > span:last-child { display: grid; gap: 3px; min-width: 0; }
+.track-route-card small { color: #757575; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.track-route-card strong { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.track-fare-card { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 16px; border: 1px solid #e2e2e2; border-radius: 12px; }
+.track-fare-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 8px; background: #f0f0f0; }
+.track-fare-card > span:nth-child(2) { display: grid; gap: 2px; flex: 1; }
+.track-fare-card small { color: #545454; font-size: 11px; }
+.track-fare-card strong { font-size: 23px; letter-spacing: -.02em; }
+.track-fare-meta { display: grid; gap: 3px; color: #545454; font-size: 12px; text-align: right; }
+.track-rating-card, .track-payment-card { margin-top: 12px; padding: 18px; border: 1px solid #e2e2e2; border-radius: 12px; text-align: center; }
+.track-rating-card h2, .track-payment-card h2 { margin: 0 0 5px; font-size: 18px; letter-spacing: -.02em; }
+.track-rating-card p, .track-payment-card p { margin: 0; color: #545454; font-size: 13px; line-height: 1.5; }
+.track-stars { display: flex; justify-content: center; gap: 5px; margin-top: 13px; }
+.track-stars button { padding: 5px; border: 0; background: transparent; color: #111; cursor: pointer; }
+.track-payment-card img { display: block; max-width: 100%; margin: 14px auto; }
+.track-payment-card small { color: #757575; }
+.track-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
+.track-actions button, .track-actions a { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; padding: 14px 7px; border: 1px solid #e2e2e2; border-radius: 12px; background: #fff; color: #111; font: inherit; text-decoration: none; cursor: pointer; }
+.track-actions button:disabled { opacity: .5; cursor: wait; }
+.track-actions span { display: grid; gap: 3px; text-align: center; }
+.track-actions strong { font-size: 12px; }
+.track-actions small { color: #757575; font-size: 10px; }
+.track-footer-actions { display: flex; gap: 10px; margin-top: 16px; }
+.track-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1; min-height: 48px; padding: 11px 16px; border: 1px solid transparent; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 700; text-decoration: none; cursor: pointer; }
+.track-button.primary { background: #111; color: #fff; }
+.track-button.secondary { border-color: #d4d4d4; background: #fff; color: #111; }
+.track-button.danger { border-color: #e8b7b2; background: #fff; color: #b42318; }
+.track-button:disabled { opacity: .5; cursor: not-allowed; }
+.live-map-driver span { transition: transform .4s ease; }
+.live-map-driver-pulse { animation: driverPulse 2.2s ease-out infinite; }
+@keyframes driverPulse { 0% { box-shadow: 0 0 0 0 rgba(17,17,17,.32); } 70% { box-shadow: 0 0 0 18px rgba(17,17,17,0); } 100% { box-shadow: 0 0 0 0 rgba(17,17,17,0); } }
+.trip-track-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; color: #111; font-size: 13px; font-weight: 800; text-decoration: none; }
+.cab-track-live { display: flex; align-items: center; gap: 11px; margin: 8px 0; padding: 14px 16px; border-radius: 10px; background: #111; color: #fff; text-decoration: none; }
+.cab-track-live > span { display: grid; gap: 2px; flex: 1; }
+.cab-track-live strong { font-size: 13px; }
+.cab-track-live small { color: #cfcfcf; font-size: 11px; }
+.dashboard-body-track { padding: 0; }
+@media (min-width: 761px) {
+  .track-page { display: grid; grid-template-columns: minmax(0, 1fr) 430px; grid-template-rows: 64px 1fr; }
+  .track-topbar { grid-column: 1 / 3; }
+  .track-map-wrap { grid-column: 1; grid-row: 2; min-height: calc(100dvh - 64px); }
+  .track-map-wrap .live-ride-map { min-height: calc(100dvh - 64px); }
+  .track-sheet { grid-column: 2; grid-row: 2; margin: 0; max-height: calc(100dvh - 64px); overflow-y: auto; border-radius: 0; box-shadow: -8px 0 32px rgba(0,0,0,.06); }
+  .track-sheet:before { display: none; }
+}
+@media (max-width: 420px) {
+  .track-timeline li strong { font-size: 9px; }
+  .track-otp { grid-template-columns: 1fr; }
+  .track-actions { gap: 6px; }
+  .track-actions strong { font-size: 11px; }
+}
+@media (max-width: 760px) {
+  .track-map-badge { bottom: 38px; }
+}

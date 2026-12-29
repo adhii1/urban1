@@ -3,12 +3,14 @@
  *
  * All subscription lifecycle logic lives in services/subscriptionService.js.
  * This controller only translates HTTP <-> service calls and shapes responses.
- * The 4 models: Weekday (5-day), Hybrid (3-day), Shuttle (Standard). Flexy is
- * on-demand via the ride-request socket flow — NOT a subscription.
+ * Weekday, Hybrid, Flexy and Shuttle all use subscriptions. Flexy grants a
+ * monthly one-way trip balance; its rides are scheduled separately.
  */
 
 const Customer = require('../models/Customer');
 const Subscription = require('../models/Subscription');
+const ShuttleTicket = require('../models/ShuttleTicket');
+const WalletCredit = require('../models/WalletCredit');
 const subscriptionService = require('../services/subscriptionService');
 const { assignDriverToSubscription, rebundleOnLocationChange } = require('../services/SubscriptionMatchingService');
 const formatResponse = require('../utils/responseFormatter');
@@ -27,9 +29,15 @@ function publicSubscription(sub, plan) {
     pickupTime: sub.pickupTime,
     startDate: sub.startDate,
     endDate: sub.endDate,
+    durationDays: sub.durationDays,
+    isPass: sub.isPass,
+    tripAllowance: sub.tripAllowance,
+    tripsRemaining: sub.tripsRemaining,
+    returnPickupTime: sub.returnPickupTime,
+    preferences: sub.preferences,
     status: sub.status,
     payment: {
-      amount: plan?.price ?? sub.payment?.amount,
+      amount: sub.payment?.amount ?? plan?.price,
       status: sub.payment?.status,
       method: sub.payment?.method,
     },
@@ -51,6 +59,10 @@ const createBooking = asyncWrapper(async (req, res) => {
     pickupTime,
     startDate,
     paymentMethod,
+    durationDays,
+    returnPickupTime,
+    tripAllowance,
+    preferences,
   } = req.body;
 
   const result = await subscriptionService.createSubscription({
@@ -62,6 +74,10 @@ const createBooking = asyncWrapper(async (req, res) => {
     pickupTime,
     startDate,
     paymentMethod: paymentMethod || 'wallet',
+    durationDays,
+    returnPickupTime,
+    tripAllowance,
+    preferences,
   });
 
   const { subscription, plan } = result;
@@ -289,7 +305,7 @@ const getWallet = asyncWrapper(async (req, res) => {
     .limit(20)
     .lean();
 
-  const transactions = subscriptions.map((sub) => ({
+  const subscriptionTransactions = subscriptions.map((sub) => ({
     id: sub._id,
     type: 'SUBSCRIPTION_PAYMENT',
     description: `${sub.subscriptionType} subscription`,
@@ -297,6 +313,32 @@ const getWallet = asyncWrapper(async (req, res) => {
     date: sub.payment?.paidAt || sub.startDate,
     status: sub.payment?.status || 'completed',
   }));
+
+  const [tickets, credits] = await Promise.all([
+    ShuttleTicket.find({ customerId: customer._id, status: 'CONFIRMED' })
+      .select('fare fromStopName toStopName createdAt bookingGroupId')
+      .sort({ createdAt: -1 }).limit(30).lean(),
+    WalletCredit.find({ customerId: customer._id }).sort({ createdAt: -1 }).limit(30).lean(),
+  ]);
+  const transactions = [
+    ...subscriptionTransactions,
+    ...tickets.map((ticket) => ({
+      id: ticket._id,
+      type: 'SHUTTLE_TICKET',
+      description: `Shuttle · ${ticket.fromStopName} to ${ticket.toStopName}`,
+      amount: -ticket.fare,
+      date: ticket.createdAt,
+      status: 'completed',
+    })),
+    ...credits.map((credit) => ({
+      id: credit._id,
+      type: 'DEMO_TOP_UP',
+      description: 'Demo wallet credit',
+      amount: credit.amount,
+      date: credit.createdAt,
+      status: 'completed',
+    })),
+  ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 50);
 
   return res.json(formatResponse('Wallet retrieved.', {
     balance: customer.walletBalance || 0,
@@ -312,16 +354,24 @@ const addToWallet = asyncWrapper(async (req, res) => {
   const customer = await Customer.findOne({ userId: req.user.id });
   if (!customer) throw new NotFoundError('Customer');
 
-  const { amount } = req.body;
-  if (!amount || amount < 1 || amount > 50000) {
+  if (process.env.NODE_ENV !== 'development') {
+    throw new ValidationError('Demo wallet credits are only available in development.');
+  }
+  const amount = req.body?.amount;
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || !Number.isInteger(amount) || amount < 1 || amount > 50000) {
     throw new ValidationError('Amount must be between ₹1 and ₹50,000.');
   }
 
-  customer.walletBalance = (customer.walletBalance || 0) + amount;
-  await customer.save();
+  const updated = await Customer.findByIdAndUpdate(customer._id, { $inc: { walletBalance: amount } }, { new: true });
+  try {
+    await WalletCredit.create({ customerId: customer._id, amount });
+  } catch (error) {
+    await Customer.findByIdAndUpdate(customer._id, { $inc: { walletBalance: -amount } });
+    throw error;
+  }
 
   return res.json(formatResponse('Wallet credited successfully.', {
-    balance: customer.walletBalance,
+    balance: updated.walletBalance,
     credited: amount,
   }));
 });

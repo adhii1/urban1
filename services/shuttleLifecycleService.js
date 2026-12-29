@@ -60,7 +60,8 @@ function passengerProjection(ride, shuttleSessionId) {
     lifecycle,
     boardedAt: ride.pickupAt || null,
     droppedAt: ride.completedAt || null,
-    permittedAction: lifecycle === 'PENDING' ? 'VERIFY_PICKUP_OTP' : lifecycle === 'BOARDED' ? 'COMPLETE_DROP' : null,
+    arrivedAt: ride.arrivedAt || null,
+    permittedAction: lifecycle === 'PENDING' ? (ride.arrivedAt ? 'VERIFY_PICKUP_OTP' : 'MARK_REACHED') : lifecycle === 'BOARDED' ? 'COMPLETE_DROP' : null,
   };
 }
 
@@ -142,11 +143,40 @@ async function requireOwnedSession({ driverId, shuttleSessionId, rideRequestId, 
   return shuttle;
 }
 
+function requireNextStop(shuttle, rideRequestId, type) {
+  const pending = shuttle.sequence.filter((stop) => stop.status === 'PENDING');
+  const pickups = pending.filter((stop) => stop.type === 'PICKUP');
+  const next = (pickups.length ? pickups : pending).sort((a, b) => a.sequenceOrder - b.sequenceOrder)[0];
+  if (!next || next.type !== type || idString(next.rideRequestId) !== idString(rideRequestId)) {
+    throw new ShuttleLifecycleError('STOP_OUT_OF_ORDER', 'Finish the current customer pickup before continuing to the next stop');
+  }
+  return next;
+}
+
+async function arriveAtPickup({ driverId, shuttleSessionId, rideRequestId }) {
+  return runTransaction(async (dbSession) => {
+    const shuttle = await requireOwnedSession({ driverId, shuttleSessionId, rideRequestId, dbSession });
+    const stop = requireNextStop(shuttle, rideRequestId, 'PICKUP');
+    const now = stop.arrivedAt || new Date();
+    const ride = await RideRequest.findOneAndUpdate({
+      _id: rideRequestId, shuttleSessionId, acceptedDriverId: driverId,
+      status: { $in: ['ACCEPTED', 'DRIVER_ARRIVING'] }, passengerLifecycle: 'PENDING',
+    }, { $set: { arrivedAt: now, status: 'DRIVER_ARRIVING' } }, { new: true, session: dbSession }).lean();
+    if (!ride) throw new ShuttleLifecycleError('ARRIVAL_NOT_PERMITTED', 'This pickup is no longer pending');
+    stop.arrivedAt = now;
+    shuttle.status = 'PICKUP_IN_PROGRESS';
+    await shuttle.save({ session: dbSession });
+    return { arrivedAt: now, passenger: passengerProjection(ride, shuttle._id) };
+  });
+}
+
 async function verifyPassengerPickup({ driverId, shuttleSessionId, rideRequestId, otp }) {
   if (!otp) throw new ShuttleLifecycleError('OTP_REQUIRED', 'Passenger OTP is required');
   const now = new Date();
   return runTransaction(async (dbSession) => {
     const shuttle = await requireOwnedSession({ driverId, shuttleSessionId, rideRequestId, dbSession });
+    const stop = requireNextStop(shuttle, rideRequestId, 'PICKUP');
+    if (!stop.arrivedAt) throw new ShuttleLifecycleError('ARRIVAL_REQUIRED', 'Mark Reached before verifying this customer OTP');
     const ride = await RideRequest.findOneAndUpdate({
       _id: rideRequestId, shuttleSessionId, acceptedDriverId: driverId,
       passengerLifecycle: 'PENDING', status: { $in: ['ACCEPTED', 'DRIVER_ARRIVING'] },
@@ -170,6 +200,7 @@ async function completePassengerDrop({ driverId, shuttleSessionId, rideRequestId
   const now = new Date();
   return runTransaction(async (dbSession) => {
     const shuttle = await requireOwnedSession({ driverId, shuttleSessionId, rideRequestId, dbSession });
+    requireNextStop(shuttle, rideRequestId, 'DROP');
     const ride = await RideRequest.findOneAndUpdate({
       _id: rideRequestId, shuttleSessionId, acceptedDriverId: driverId,
       passengerLifecycle: 'BOARDED', status: 'IN_PROGRESS',
@@ -208,6 +239,7 @@ module.exports = {
   ACTIVE_SESSION_STATUSES,
   ShuttleLifecycleError,
   acceptBundle,
+  arriveAtPickup,
   verifyPassengerPickup,
   completePassengerDrop,
   getDriverPassengerProjection,

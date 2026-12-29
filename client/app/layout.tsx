@@ -1,25 +1,29 @@
 import type { Metadata } from 'next';
-import { Poppins } from 'next/font/google';
+import { DM_Sans } from 'next/font/google';
 import './globals.css';
 import './css/style.css';
 import './css/modal.css';
 import './css/dashboard.css';
+import './css/customer-home.css';
+import './css/booking-flows.css';
 import './css/tracking.css';
 import './css/wallet.css';
 import './css/settings.css';
 import './css/digital-pass.css';
 import './css/driver.css';
+import './css/customer-refinement.css';
+import './css/tracking-live.css';
+import './css/uber-system.css';
 import { QueryProvider } from '@/lib/api/QueryProvider';
 import ToastContainer from '@/components/shared/ToastContainer';
 
-const poppins = Poppins({
+const dmSans = DM_Sans({
   subsets: ['latin'],
-  weight: ['300', '400', '500', '600', '700', '800'],
-  variable: '--font-poppins',
+  variable: '--font-dm-sans',
 });
 
 export const metadata: Metadata = {
-  title: 'TORQQ - Smart Commute. Better Everyday.',
+  title: 'Urban Commuto - One Platform for Every Journey',
   description: 'Affordable, reliable and safe office commute with fixed routes, timings and monthly passes in Bangalore.',
 };
 
@@ -30,7 +34,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className={poppins.variable}>
+      <body className={dmSans.variable}>
         <QueryProvider>
           {children}
           <ToastContainer />

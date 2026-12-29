@@ -5,7 +5,7 @@ import { X, Search, LocateFixed, MapPin, Loader2 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 
 interface LocationSelectorProps {
-  type: 'pickup' | 'drop' | 'home';
+  type: 'pickup' | 'drop' | 'home' | 'stop';
   initialAddress?: string;
   initialCoordinates?: number[];
   onLocationSelect: (location: { address: string; coordinates: [number, number] }) => void;
@@ -22,6 +22,7 @@ export default function LocationSelector({ type, initialAddress, initialCoordina
   const [lat, setLat] = useState(initialCoordinates?.[1] || DEFAULT_LAT);
   const [lng, setLng] = useState(initialCoordinates?.[0] || DEFAULT_LNG);
   const [address, setAddress] = useState(initialAddress || '');
+  const [hasSelection, setHasSelection] = useState(Boolean(initialCoordinates?.length));
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState<Array<{ display_name: string; lat: string; lon: string }>>([]);
   const [searching, setSearching] = useState(false);
@@ -70,6 +71,7 @@ export default function LocationSelector({ type, initialAddress, initialCoordina
     setLat(newLat);
     setLng(newLng);
     setAddress(item.display_name);
+    setHasSelection(true);
     setSuggestions([]);
     setSearchQuery('');
   };
@@ -77,6 +79,8 @@ export default function LocationSelector({ type, initialAddress, initialCoordina
   const handleMapClick = (newLat: number, newLng: number) => {
     setLat(newLat);
     setLng(newLng);
+    setAddress(`${newLat.toFixed(5)}, ${newLng.toFixed(5)}`);
+    setHasSelection(true);
     reverseGeocode(newLat, newLng);
   };
 
@@ -86,6 +90,8 @@ export default function LocationSelector({ type, initialAddress, initialCoordina
       (pos) => {
         setLat(pos.coords.latitude);
         setLng(pos.coords.longitude);
+        setAddress(`${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`);
+        setHasSelection(true);
         reverseGeocode(pos.coords.latitude, pos.coords.longitude);
       },
       () => { /* silently fail */ }
@@ -93,120 +99,22 @@ export default function LocationSelector({ type, initialAddress, initialCoordina
   };
 
   const handleConfirm = () => {
+    if (!hasSelection) return;
     onLocationSelect({ address: address || `${lat.toFixed(6)}, ${lng.toFixed(6)}`, coordinates: [lng, lat] });
   };
 
-  const typeLabel = type === 'pickup' ? 'Pickup' : type === 'drop' ? 'Drop' : 'Home';
-  const typeColor = type === 'pickup' ? '#16C15D' : type === 'drop' ? '#3B82F6' : '#8B5CF6';
+  const typeLabel = type === 'drop' ? 'destination' : type === 'stop' ? 'stop' : type === 'home' ? 'home' : 'pickup';
+  const typeColor = type === 'drop' ? '#263f49' : type === 'stop' ? '#a47636' : '#0e7957';
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }} onClick={onCancel}>
-      <div style={{ background: '#fff', borderRadius: '20px', width: '100%', maxWidth: '500px', maxHeight: '90vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
-        {/* Header */}
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <h3 style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>Select {typeLabel} Location</h3>
-            <p style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>Tap the map or search for a place</p>
-          </div>
-          <button onClick={onCancel} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B', padding: '4px' }}><X size={20} /></button>
+    <div className="location-dialog-backdrop" onClick={onCancel}>
+      <div className="location-dialog" role="dialog" aria-modal="true" aria-label={`Choose ${typeLabel}`} onClick={(event) => event.stopPropagation()}>
+        <header className="location-dialog-header"><div><span>SET YOUR ROUTE</span><h3>Choose {typeLabel}</h3><p>Search for a place or select it on the map.</p></div><button type="button" onClick={onCancel} aria-label="Close location picker"><X size={21} /></button></header>
+        <div className="location-dialog-search"><Search size={18} /><input type="search" aria-label="Search for a place" placeholder="Search for a place or address" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />{searching && <Loader2 size={17} className="spin" />}{!searching && <button type="button" onClick={handleUseMyLocation} aria-label="Use my current location" title="Use my current location"><LocateFixed size={19} /></button>}
+          {suggestions.length > 0 && <div className="location-dialog-suggestions">{suggestions.map((item, index) => <button type="button" key={`${item.lat}-${item.lon}-${index}`} onClick={() => selectSuggestion(item)}><MapPin size={16} /><span>{item.display_name}</span></button>)}</div>}
         </div>
-
-        {/* Search */}
-        <div style={{ padding: '12px 20px', position: 'relative', zIndex: 2000 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '10px 12px', background: '#fff' }}>
-            <Search size={16} color="#64748B" />
-            <input
-              type="text"
-              placeholder="Search for a place..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              style={{ flex: 1, border: 'none', outline: 'none', fontSize: '13px', color: '#0F172A', background: 'transparent' }}
-            />
-            {searching && (
-              <Loader2 size={16} color="#64748B" style={{ animation: 'spin 1s linear infinite' }} />
-            )}
-            {searchQuery && !searching && (
-              <button
-                type="button"
-                onClick={() => { setSearchQuery(''); setSuggestions([]); }}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94A3B8', padding: '2px', display: 'flex', alignItems: 'center' }}
-                title="Clear search"
-              >
-                <X size={14} />
-              </button>
-            )}
-            <button type="button" onClick={handleUseMyLocation} style={{ background: 'none', border: 'none', cursor: 'pointer', color: typeColor, padding: '2px', display: 'flex', alignItems: 'center' }} title="Use my location">
-              <LocateFixed size={18} />
-            </button>
-          </div>
-
-          {/* Suggestions dropdown */}
-          {suggestions.length > 0 && (
-            <div style={{
-              position: 'absolute',
-              left: '20px',
-              right: '20px',
-              top: '58px',
-              background: '#ffffff',
-              border: '1.5px solid #CBD5E1',
-              borderRadius: '10px',
-              boxShadow: '0 12px 30px rgba(0,0,0,0.25)',
-              zIndex: 9999,
-              maxHeight: '220px',
-              overflowY: 'auto',
-            }}>
-              {suggestions.map((item, idx) => (
-                <button
-                  type="button"
-                  key={idx}
-                  onClick={() => selectSuggestion(item)}
-                  style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '11px 14px',
-                    border: 'none',
-                    background: '#ffffff',
-                    cursor: 'pointer',
-                    fontSize: '12px',
-                    color: '#0F172A',
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '8px',
-                    borderBottom: idx < suggestions.length - 1 ? '1px solid #F1F5F9' : 'none',
-                    transition: 'background 0.15s ease',
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = '#F8FAFC')}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = '#ffffff')}
-                >
-                  <MapPin size={14} style={{ flexShrink: 0, marginTop: '2px', color: typeColor }} />
-                  <span style={{ lineHeight: '1.4' }}>{item.display_name}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Map */}
-        <div style={{ flex: 1, minHeight: '280px', position: 'relative', zIndex: 1 }}>
-          <LeafletMap lat={lat} lng={lng} onMapClick={handleMapClick} markerColor={typeColor} />
-        </div>
-
-        {/* Footer: address + confirm */}
-        <div style={{ padding: '14px 20px', borderTop: '1px solid #E2E8F0' }}>
-          <p style={{ fontSize: '11px', color: '#64748B', marginBottom: '4px' }}>Selected location:</p>
-          <p style={{ fontSize: '12px', color: '#0F172A', fontWeight: 600, marginBottom: '8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {address || `${lat.toFixed(6)}, ${lng.toFixed(6)}`}
-          </p>
-          <p style={{ fontSize: '10px', color: '#94A3B8', marginBottom: '12px' }}>
-            Coordinates: {lat.toFixed(6)}, {lng.toFixed(6)}
-          </p>
-          <button
-            onClick={handleConfirm}
-            style={{ width: '100%', padding: '14px', background: typeColor, color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 700, fontSize: '14px', cursor: 'pointer' }}
-          >
-            Confirm {typeLabel} Location
-          </button>
-        </div>
+        <div className="location-dialog-map"><LeafletMap lat={lat} lng={lng} onMapClick={handleMapClick} markerColor={typeColor} markerVisible={hasSelection} /></div>
+        <footer className="location-dialog-footer"><div><small>SELECTED LOCATION</small><strong>{hasSelection ? address || `${lat.toFixed(5)}, ${lng.toFixed(5)}` : 'Search or tap the map to choose a location'}</strong></div><button type="button" disabled={!hasSelection} onClick={handleConfirm}>Confirm {typeLabel}<MapPin size={17} /></button></footer>
       </div>
     </div>
   );

@@ -20,6 +20,7 @@ export interface CustomerProfile {
 
 export interface TripEntry {
   _id: string;
+  serviceDate?: string;
   routeId?: { name?: string; startLocation?: string; endLocation?: string; stops?: any[] };
   driverId?: { _id?: string; name?: string; vehicleNumber?: string };
   tripDate?: string;
@@ -29,10 +30,15 @@ export interface TripEntry {
   route?: string;
   pickup?: string;
   drop?: string;
+  pickupLocation?: { address?: string };
+  dropLocation?: { address?: string };
   vehicle?: string;
   myEntry?: {
+    otp?: { code?: string; verified?: boolean };
     pickupStop?: { stopName?: string; sequenceOrder?: number };
     dropStop?: { stopName?: string; sequenceOrder?: number };
+    pickupLocation?: { address?: string };
+    dropLocation?: { address?: string };
     status?: string;
   };
   manifest?: unknown[];
@@ -75,6 +81,12 @@ export interface SubscriptionData {
   remainingPauseDays?: number;
   subscriptionType?: string;
   pickupTime?: string;
+  returnPickupTime?: string;
+  tripAllowance?: number;
+  tripsRemaining?: number;
+  isPass?: boolean;
+  payment?: { amount?: number; status?: string; method?: string };
+  scheduleOverrides?: { date: string; pickupTime: string; returnPickupTime?: string }[];
   scheduleDays?: number[];
   /** How many live subscriptions this customer holds, this one included. */
   subscriptionCount?: number;

@@ -28,7 +28,8 @@ function registerCustomerEvents(io) {
         if (rateLimited(socket, 'ride:request', rideRequestLimiter, 'ride:request:error', 'Please wait before requesting another ride')) return;
         const v = validateRideRequest(data);
         if (!v.valid) return reject(socket, 'ride:request:error', v.error, 'Invalid ride payload');
-        const { pickup, drop, stops, pickupIntent, scheduledPickupAt } = v.value;
+        const { pickup, drop, stops, pickupIntent, scheduledPickupAt, preferences } = v.value;
+        const rideClass = v.value.rideClass || 'GO';
 
         // Resolve customer name if the connection handler hasn't set it yet
         // (async race on initial connect).
@@ -80,7 +81,8 @@ function registerCustomerEvents(io) {
           drop.coordinates,
           stops || [],
           new Date(),
-          RideRequest
+          RideRequest,
+          rideClass
         );
         const tripDuration = estimateTripDuration(pickup.coordinates, drop.coordinates);
 
@@ -106,6 +108,8 @@ function registerCustomerEvents(io) {
           })),
           pickupIntent,
           scheduledPickupAt: scheduledDate || undefined,
+          preferences,
+          rideClass,
           fare: {
             estimated: fareEstimate.estimated,
             breakdown: fareEstimate.breakdown,
@@ -141,6 +145,8 @@ function registerCustomerEvents(io) {
             : 'Searching for nearby drivers...',
           fareEstimate: fareEstimate.estimated,
           fareBreakdown: fareEstimate.breakdown,
+          rideClass: fareEstimate.details.rideClass,
+          rideClassName: fareEstimate.details.rideClassName,
           tripDuration: tripDuration.durationMinutes,
           tripDistance: tripDuration.distanceKm,
           surgeInfo: fareEstimate.details.surgeLabel ? {

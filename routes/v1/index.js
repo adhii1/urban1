@@ -36,6 +36,7 @@ router.use('/corporate', corporateRoutes);
 router.use('/trips', tripRoutes);
 router.use('/rides', rideRoutes);
 router.use('/payments', paymentRoutes);
+router.use('/shuttle', require('./shuttleTicketRoutes'));
 
 // --- Feature routes (auth required) ---
 const authenticate = require('../../middleware/authMiddleware');

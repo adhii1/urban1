@@ -43,6 +43,7 @@ const clientCalls = [
   // and each carries its own OTP, so both are read by the my-trips/dashboard screens.
   ['GET', '/api/v1/rides/my'],
   ['GET', '/api/v1/rides/active'],
+  ['POST', '/api/v1/rides/schedule'],
   // Driver trip lifecycle. PUT /driver/trips/status is what the driver app has
   // always called; it went unmounted for a long time, which 404'd every
   // arrive/start/complete tap and made OTP boarding unreachable.
@@ -128,13 +129,13 @@ const otherCode = customerView.passengers.find(
   (p) => String(p.customerId) === String(otherId)
 )?.otp?.code;
 
-const driverSeesAll = driverView.passengers.every((p) => Boolean(p.otp?.code));
+const driverSeesAll = driverView.passengers.every((p) => !p.otp?.code);
 let otpFailures = 0;
 if (!driverSeesAll) otpFailures += 1;
 if (ownCode !== '111111') otpFailures += 1;
 if (otherCode !== undefined) otpFailures += 1;
 
-console.log(`  driver sees every boarding code:         ${driverSeesAll ? 'YES' : 'NO (FAIL)'}`);
+console.log(`  driver cannot see customer boarding codes: ${driverSeesAll ? 'YES' : 'NO (FAIL)'}`);
 console.log(`  customer sees their own code:            ${ownCode === '111111' ? 'YES' : 'NO (FAIL)'}`);
 console.log(`  co-passenger code withheld:              ${otherCode === undefined ? 'YES' : 'NO (FAIL — leaked ' + otherCode + ')'}`);
 

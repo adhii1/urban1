@@ -129,6 +129,9 @@ async function boardByScan(driverUserId, token) {
   const alreadyBoarded = ['RIDE_STARTED', 'DROPPING_OFF', 'COMPLETED'].includes(passenger.status);
 
   if (!alreadyBoarded) {
+    if (trip.status !== 'IN_PROGRESS' || passenger.status !== 'DRIVER_ARRIVED') return { success: false, reason: 'Start the route and mark this customer Reached before boarding.' };
+    try { require('./tripExecutionService').assertNextRider(trip, passenger); }
+    catch (error) { return { success: false, reason: error.message }; }
     passenger.status = 'RIDE_STARTED';
     passenger.otp.verified = true; // QR scan is an accepted verification path
     passenger.boardedAt = new Date();

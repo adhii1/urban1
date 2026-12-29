@@ -7,8 +7,7 @@ import { useToastStore } from '@/stores/toastStore';
 import { useAdminStore } from '@/stores/adminStore';
 import { useState, useEffect } from 'react';
 import { User, Save, Camera, Lock } from 'lucide-react';
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+import { API_BASE_URL } from '@/lib/apiBase';
 
 export default function ProfilePage() {
   useAuthGuard();

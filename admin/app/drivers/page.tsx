@@ -5,8 +5,7 @@ import { useAuthGuard } from '../../lib/hooks/useAuthGuard';
 import { useDrivers, useCreateDriver, useUpdateDriver, useDeleteDriver, useAreas, useZones } from '../../lib/hooks/useAdminQueries';
 import { useState, useEffect } from 'react';
 import { Search, Plus, Pencil, Trash2, X, Download, UploadCloud } from 'lucide-react';
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+import { API_BASE_URL } from '../../lib/apiBase';
 
 // --- Shared styles for the driver form ---
 const sectionHeading: React.CSSProperties = { fontSize: '11px', fontWeight: 800, color: 'var(--text-main)', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: '14px' };

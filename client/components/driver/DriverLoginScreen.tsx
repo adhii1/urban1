@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useDriverStore } from '@/stores/driverStore';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
+import { API_BASE_URL } from '@/lib/apiBase';
 
 export default function DriverLoginScreen() {
   const router = useRouter();
@@ -42,7 +42,7 @@ export default function DriverLoginScreen() {
         <div style={{ marginBottom: 12 }}><div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}><label htmlFor="loginPassword" style={{ color: 'var(--driver-muted)', fontSize: 13, fontWeight: 600 }}>PASSWORD</label><Link href="/driver/forgot-password" style={{ color: '#16C15D', fontSize: 12, fontWeight: 600 }}>Forgot Password?</Link></div><input id="loginPassword" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="••••••••" style={{ boxSizing: 'border-box', width: '100%', padding: '12px 16px', border: '1px solid var(--driver-border)', borderRadius: 12, background: 'var(--driver-card-solid)', color: 'var(--driver-text)', fontSize: 14 }} /></div>
         <button type="submit" className="driver-primary-button" disabled={loading} style={{ width: '100%', marginTop: 24, padding: '14px 24px' }}>{loading ? 'Signing in…' : 'Continue with Credentials'}</button>
       </form>
-      <p style={{ marginTop: 24, color: 'var(--driver-muted)', fontSize: 13, textAlign: 'center' }}>Don&apos;t have a partner account? <Link href="/driver/register" style={{ color: '#16C15D', fontWeight: 700 }}>Register Now</Link></p>
+      <p style={{ marginTop: 24, color: 'var(--driver-muted)', fontSize: 13, textAlign: 'center' }}>Need an account? Ask your fleet administrator to add you.</p>
     </section>
   </main>;
 }

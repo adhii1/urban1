@@ -41,6 +41,9 @@ class PaymentService {
    */
   async createOrder({ amount, currency = 'INR', receipt, notes = {} }) {
     if (!this.initialized || !this.razorpay) {
+      if (config.env === 'production' || config.env === 'prod') {
+        throw new Error('Online payments are not configured. Choose wallet payment.');
+      }
       // Mock response for development/testing
       return {
         success: true,
@@ -85,6 +88,9 @@ class PaymentService {
    */
   async verifyPayment({ orderId, paymentId, signature }) {
     if (!this.initialized) {
+      if (config.env === 'production' || config.env === 'prod') {
+        return { success: false, verified: false };
+      }
       // Mock verification: always succeeds in dev mode
       return { success: true, verified: true, mock: true };
     }

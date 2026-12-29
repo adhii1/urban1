@@ -30,6 +30,8 @@ export interface IncomingRide {
   expiresAt: string;
   fareEstimate?: number;
   tripDistance?: number;
+  rideClass?: 'GO' | 'PREMIER' | 'XL';
+  rideClassName?: string;
   passengers?: IncomingRidePassenger[];
   passengerCount?: number;
   isBundleOffer?: boolean;
@@ -42,11 +44,14 @@ export interface ActiveRide {
   drop?: { address: string; coordinates: [number, number] };
   stops?: any[];
   status: 'PENDING' | 'ACCEPTED' | 'DRIVER_ARRIVING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  arrivedAt?: string;
   assignedBy?: string;
   pickupEtaMinutes?: number;
   dropoffEtaMinutes?: number;
   fareEstimate?: number;
   tripDistance?: number;
+  rideClass?: 'GO' | 'PREMIER' | 'XL';
+  rideClassName?: string;
 }
 
 export interface ShuttleRide {
@@ -70,6 +75,7 @@ export interface ShuttleSequenceEntry {
   customerName: string;
   location: { address: string; coordinates: [number, number] };
   status: 'PENDING' | 'COMPLETED';
+  arrivedAt?: string;
   otpVerified: boolean;
   sequenceOrder: number;
 }
@@ -136,6 +142,7 @@ export function useDriverSocket() {
 
     socket.on('connect', () => {
       setIsConnected(true);
+      socket.emit('driver:resume');
       // Recover online state after transient disconnect: the server marks
       // drivers offline on disconnect, so re-announce if we were online.
       if (wasOnlineRef.current && lastLocationRef.current) {
@@ -185,6 +192,8 @@ export function useDriverSocket() {
       rideRequestId: string;
       fareEstimate?: number;
       tripDistance?: number;
+      rideClass?: 'GO' | 'PREMIER' | 'XL';
+      rideClassName?: string;
       shuttleSessionId?: string;
       shuttle?: any;
       rides?: ShuttleRide[];
@@ -227,6 +236,8 @@ export function useDriverSocket() {
             status: 'ACCEPTED',
             fareEstimate: data.fareEstimate || pending.fareEstimate,
             tripDistance: data.tripDistance || pending.tripDistance,
+            rideClass: data.rideClass || pending.rideClass,
+            rideClassName: data.rideClassName || pending.rideClassName,
           });
         } else {
           setActiveRide({
@@ -235,6 +246,8 @@ export function useDriverSocket() {
             status: 'ACCEPTED',
             fareEstimate: data.fareEstimate,
             tripDistance: data.tripDistance,
+            rideClass: data.rideClass,
+            rideClassName: data.rideClassName,
           });
         }
         addToast('Ride accepted! Navigate to pickup.', 'success');
@@ -258,6 +271,18 @@ export function useDriverSocket() {
     socket.on('ride:head-to-pickup:error', (data: { message: string }) => {
       addToast(data.message, 'error');
     });
+
+    socket.on('driver:resume:ack', (data: { activeRide: ActiveRide | null; activeShuttle: ActiveShuttle | null }) => {
+      setActiveRide(data.activeRide);
+      setActiveShuttle(data.activeShuttle);
+    });
+    socket.on('driver:resume:error', (data: { message: string }) => addToast(data.message, 'error'));
+    socket.on('ride:arrive:ack', (data: { rideRequestId: string; arrivedAt: string }) => {
+      setActiveRide((prev) => prev?.rideRequestId === data.rideRequestId ? { ...prev, arrivedAt: data.arrivedAt } : prev);
+      setActiveShuttle((prev) => prev ? { ...prev, sequence: prev.sequence.map((stop) => stop.type === 'PICKUP' && stop.rideRequestId === data.rideRequestId ? { ...stop, arrivedAt: data.arrivedAt } : stop) } : prev);
+      addToast('Reached pickup. Ask this customer for their OTP.', 'success');
+    });
+    socket.on('ride:arrive:error', (data: { message: string }) => addToast(data.message, 'error'));
 
     socket.on('ride:assigned', (data: any) => {
       setActiveRide({
@@ -551,6 +576,11 @@ export function useDriverSocket() {
     socketRef.current.emit('ride:head-to-pickup', { rideRequestId });
   }, []);
 
+  const markReached = useCallback((rideRequestId: string) => {
+    if (!socketRef.current?.connected) { addToast('Reconnect before updating the pickup.', 'error'); return; }
+    socketRef.current.emit('ride:arrive', { rideRequestId });
+  }, [addToast]);
+
   const verifyOtp = useCallback((rideRequestId: string, otp: string) => {
     if (!socketRef.current) return;
     socketRef.current.emit('ride:verify-otp', { rideRequestId, otp });
@@ -621,6 +651,7 @@ export function useDriverSocket() {
     acceptRide,
     rejectRide,
     headToPickup,
+    markReached,
     verifyOtp,
     completeRide,
     cancelRide,

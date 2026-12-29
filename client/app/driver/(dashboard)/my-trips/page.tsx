@@ -1,7 +1,10 @@
 'use client';
 
-import { useState } from 'react';
-import { useDriverTrips, useDriverEarnings } from '@/lib/hooks/useDriverQueries';
+import { useEffect, useState } from 'react';
+import Image from 'next/image';
+import QRCode from 'qrcode';
+import { api } from '@/lib/api/client';
+import { useDriverTrips, useDriverEarnings, useDriverProfile } from '@/lib/hooks/useDriverQueries';
 import { MapPin, Users, Loader, AlertCircle, ChevronLeft, ChevronRight, DollarSign, Clock, TrendingUp } from 'lucide-react';
 
 const PAGE_SIZE = 10;
@@ -26,6 +29,44 @@ export default function DriverMyTripsPage() {
   const [scope, setScope] = useState('today');
   const [filter, setFilter] = useState('ALL');
   const [page, setPage] = useState(1);
+  const [cabPayments, setCabPayments] = useState<{ _id: string; customerName?: string; fare?: { final?: number }; completedAt?: string }[]>([]);
+  const [paymentError, setPaymentError] = useState('');
+  const [confirming, setConfirming] = useState('');
+  const [showingQr, setShowingQr] = useState('');
+  const [qrUrl, setQrUrl] = useState('');
+  const { data: driverProfile } = useDriverProfile();
+
+  useEffect(() => {
+    api.get<typeof cabPayments>('/driver/cab-payments').then((res) => setCabPayments(res.data || [])).catch(() => {});
+  }, []);
+
+  const confirmCabPayment = async (rideId: string) => {
+    setConfirming(rideId); setPaymentError('');
+    try {
+      await api.patch(`/driver/cab-payments/${rideId}/confirm`, {});
+      setCabPayments((previous) => previous.filter((ride) => ride._id !== rideId));
+    } catch (reason) { setPaymentError(reason instanceof Error ? reason.message : 'Could not record payment.'); }
+    finally { setConfirming(''); }
+  };
+
+  const showCabQr = async (ride: { _id: string; fare?: { final?: number } }) => {
+    if (showingQr === ride._id) { setShowingQr(''); setQrUrl(''); return; }
+    if (!driverProfile?.upiId || !ride.fare?.final) {
+      setPaymentError('Your UPI ID or final fare is missing. Contact operations before collecting payment.');
+      return;
+    }
+    setPaymentError('');
+    const url = new URL('upi://pay');
+    url.searchParams.set('pa', driverProfile.upiId);
+    url.searchParams.set('pn', driverProfile.name || 'Urban Commuto driver');
+    url.searchParams.set('am', String(ride.fare.final));
+    url.searchParams.set('cu', 'INR');
+    url.searchParams.set('tn', `Urban Commuto cab ${ride._id.slice(-6)}`);
+    try {
+      setQrUrl(await QRCode.toDataURL(url.toString(), { width: 240, margin: 1 }));
+      setShowingQr(ride._id);
+    } catch { setPaymentError('Could not prepare your UPI QR. Try again.'); }
+  };
 
   const { data: tripsData, isLoading, isError, error } = useDriverTrips(page, PAGE_SIZE, scope);
   const { data: earnings } = useDriverEarnings(scope);
@@ -45,6 +86,7 @@ export default function DriverMyTripsPage() {
   return (
     <div>
       <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#FFF', marginBottom: '16px' }}>My Trips</h2>
+      {cabPayments.length > 0 && <section style={{ background: '#14243A', border: '1px solid #355374', borderRadius: 14, padding: 16, marginBottom: 16 }}><h3 style={{ color: '#FFF', fontSize: 15, marginBottom: 5 }}>Cab fares to collect</h3><p style={{ color: '#CBD5E1', fontSize: 12, marginBottom: 12 }}>Show your UPI QR after each ride, then confirm only after the payment arrives.</p>{cabPayments.map((ride) => <div key={ride._id} style={{ padding: '12px 0', borderTop: '1px solid #355374' }}><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ color: '#FFF', fontSize: 12 }}>{ride.customerName || `Ride ${ride._id.slice(-6)}`} · ₹{ride.fare?.final ?? '—'}</span><div style={{ display: 'flex', gap: 8 }}><button type="button" onClick={() => showCabQr(ride)} style={{ background: '#FFF', color: '#14243A', border: 0, borderRadius: 8, padding: '8px 12px', fontWeight: 700, cursor: 'pointer' }}>{showingQr === ride._id ? 'Hide QR' : 'Show QR'}</button><button type="button" onClick={() => confirmCabPayment(ride._id)} disabled={confirming === ride._id} style={{ background: '#16A34A', color: '#FFF', border: 0, borderRadius: 8, padding: '8px 12px', fontWeight: 700, cursor: 'pointer' }}>{confirming === ride._id ? 'Saving…' : 'Confirm received'}</button></div></div>{showingQr === ride._id && qrUrl && <div style={{ marginTop: 12 }}><Image unoptimized src={qrUrl} width={220} height={220} alt={`UPI QR for ₹${ride.fare?.final}`} /><p style={{ color: '#CBD5E1', fontSize: 12 }}>UPI: {driverProfile?.upiId}</p></div>}</div>)}{paymentError && <p role="alert" style={{ color: '#FCA5A5', fontSize: 12 }}>{paymentError}</p>}</section>}
 
       {/* Earnings Summary Card */}
       {earnings && earnings.totalTrips > 0 && (
@@ -155,7 +197,7 @@ export default function DriverMyTripsPage() {
         </div>
       ) : isError ? (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '32px', color: '#EF4444', fontSize: '12px' }}>
-          <AlertCircle size={14} /> {(error as any)?.message || 'Failed to load trips'}
+          <AlertCircle size={14} /> {error instanceof Error ? error.message : 'Failed to load trips'}
         </div>
       ) : filtered.length === 0 ? (
         <div style={{
@@ -184,9 +226,9 @@ export default function DriverMyTripsPage() {
                 {rideTypeLabel(trip)}
               </h4>
               <div style={{ fontSize: '11px', color: '#94A3B8', marginBottom: '4px' }}>
-                {new Date(trip.serviceDate || trip.tripDate || Date.now()).toLocaleDateString('en-IN', {
+                {trip.serviceDate || trip.tripDate ? new Date(trip.serviceDate || trip.tripDate || '').toLocaleDateString('en-IN', {
                   day: 'numeric', month: 'short', year: 'numeric',
-                })}
+                }) : 'Date pending'}
                 {trip.pickupTime ? ` · ${trip.pickupTime}` : ''}
               </div>
               <div style={{ fontSize: '11px', color: '#94A3B8', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '4px' }}>

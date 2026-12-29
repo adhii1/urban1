@@ -109,6 +109,10 @@ check('no frontend file hardcodes localhost:4000', () => {
 console.log('\nHTTP surface');
 const app = require('../app');
 const server = http.createServer(app);
+// Mirror server.js: Socket.IO attaches to the HTTP server, so the browser
+// client check below needs it initialized on this test server too.
+const { initSockets } = require('../config/socket');
+initSockets(server);
 
 // `send` is swapped for whichever transport we manage to get: a real TCP port,
 // a local socket, or an in-process dispatch. The checks are about middleware
@@ -296,6 +300,7 @@ server.once('error', (tcpErr) => {
   server.removeAllListeners('listening');
   console.log(`  … no TCP port available (${tcpErr.code}); trying a local socket`);
   const fallback = http.createServer(app);
+  initSockets(fallback);
   fallback.once('error', async (sockErr) => {
     console.log(`  … no local socket either (${sockErr.code}); dispatching in-process`);
     send = inProcess;

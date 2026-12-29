@@ -212,6 +212,7 @@ class AuthService {
     }
 
     user.password = await hashPassword(newPassword);
+    user.hasCustomPassword = true;
     await user.save();
 
     logger.info(`Password updated successfully for user phone: ${phone}`);
@@ -362,6 +363,7 @@ class AuthService {
       phone: user.phone,
       role: user.role,
       status: user.status,
+      hasCustomPassword: user.hasCustomPassword || false,
       ...details,
     };
   }
@@ -419,6 +421,7 @@ class AuthService {
   async setPassword(userId, newPassword) {
     const user = await User.findById(userId);
     if (!user) this._throwError('User not found.', 404);
+    if (user.hasCustomPassword) this._throwError('A password is already set. Use change password instead.', 400);
 
     user.password = await hashPassword(newPassword);
     user.hasCustomPassword = true;

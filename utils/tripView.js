@@ -50,10 +50,9 @@ function displayPhone(customerRef) {
 /**
  * Boarding OTP visibility.
  *
- * A trip is shared, so `passengers[].otp.code` is per-rider secret material:
- * the driver needs every code to board the vehicle, but a customer must only
- * ever receive their own. `viewer: 'customer'` keeps the requester's code and
- * reduces everyone else's entry to its verification flag.
+ * A trip is shared, so `passengers[].otp.code` is per-rider secret material.
+ * Only the matching customer receives the code. Drivers enter the code given
+ * by that customer at pickup and see only whether it was verified.
  */
 function scopeOtp(otp, { revealCode }) {
   if (!otp) return otp;
@@ -82,7 +81,7 @@ function toTripView(trip, { customerId, viewer = 'driver' } = {}) {
     passengerName: displayName(p.customerId),
     passengerPhone: displayPhone(p.customerId),
     legacyStatus: legacyPassengerStatus(p.status),
-    otp: scopeOtp(p.otp, { revealCode: !scopesOtp || isViewer(p) }),
+    otp: scopeOtp(p.otp, { revealCode: scopesOtp && isViewer(p) }),
   }));
 
   // `manifest` is the legacy alias every older driver/customer screen reads.
@@ -93,7 +92,7 @@ function toTripView(trip, { customerId, viewer = 'driver' } = {}) {
   // has an empty passengers[] by design — was serialized with `manifest: []`
   // and its riders disappeared from every screen, leaving the UI to fall back
   // on placeholder names.
-  const derivedManifest = passengers.map((p) => ({
+  const derivedManifest = passengers.map((p, index) => ({
     customer: p.customerId,
     customerId: p.customerId,
     passengerName: p.passengerName,
@@ -103,6 +102,8 @@ function toTripView(trip, { customerId, viewer = 'driver' } = {}) {
     pickupLocation: p.pickupLocation,
     dropLocation: p.dropLocation,
     pickupOrder: p.pickupOrder,
+    pickupStop: { stopName: p.pickupLocation?.address, sequenceOrder: p.pickupOrder ?? index + 1, location: p.pickupLocation },
+    dropStop: { stopName: p.dropLocation?.address, sequenceOrder: p.pickupOrder ?? index + 1, location: p.dropLocation },
     otp: p.otp,
   }));
 
